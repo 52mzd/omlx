@@ -83,13 +83,21 @@ class State:
         aliases = {}
         for alias, raw in self.store.aliases().items():
             aliases[alias] = {"base_model": raw.get("base_model"), "ready": self.ready(raw.get("model_type"))}
+        # Only complain about the model when a profile exists to be let down by it.
+        # With no profiles at all the actionable problem is the folder, not the model.
+        if not aliases:
+            reason = "no steering profiles found in %s" % self.store.root
+        elif any(entry["ready"] for entry in aliases.values()):
+            reason = None
+        else:
+            reason = self.reason
         snap = obs.snapshot()
         return {
             "version": __version__,
             "omlx": self.omlx_version,
             "sweep": self.store.sweep_enabled,
             "failed": failed,
-            "reason": self.reason,
+            "reason": reason,
             "patched": patched,
             "aliases": aliases,
             "stats": {**dict(rows.stats), **snap["stats"]},

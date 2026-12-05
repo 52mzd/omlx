@@ -88,3 +88,36 @@ def test_admin_patch_keeps_unspecified_steering_fields(tmp_path, monkeypatch):
     saved = settings_mod.GlobalSettings.load(base_path=tmp_path)
     assert saved.steering.enabled is False
     assert saved.steering.profiles_dir == "/profiles"
+
+
+def test_admin_save_without_steering_leaves_it_alone(tmp_path, monkeypatch):
+    admin_routes = importlib.import_module("omlx.admin.routes")
+    settings_mod = importlib.import_module("omlx.settings")
+    settings = settings_mod.GlobalSettings(base_path=tmp_path)
+    settings.steering.enabled = True
+    settings.steering.profiles_dir = "/profiles"
+    monkeypatch.setattr(admin_routes, "_get_global_settings", lambda: settings)
+
+    async def _save(current):
+        current.save()
+
+    monkeypatch.setattr(admin_routes, "_save_global_settings_async", _save)
+
+    request = admin_routes.GlobalSettingsRequest(ui_language="ja")
+    asyncio.run(admin_routes.update_global_settings(request, is_admin=True))
+
+    saved = settings_mod.GlobalSettings.load(base_path=tmp_path)
+    assert saved.ui.language == "ja"
+    assert saved.steering.enabled is True
+    assert saved.steering.profiles_dir == "/profiles"
+
+
+def test_status_reason_names_the_folder_when_no_profiles_exist(tmp_path):
+    from omlx.steering import State
+    from omlx.steering.profiles import ProfileStore
+
+    state = State(ProfileStore(tmp_path))
+    reason = state.status()["reason"]
+
+    assert str(tmp_path) in reason
+    assert "model code" not in reason
