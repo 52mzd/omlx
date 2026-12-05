@@ -34,7 +34,7 @@ import mlx.core as mx
 from .. import rows as R
 from ..kernel import project
 
-logger = logging.getLogger("omlx_steer")
+logger = logging.getLogger("omlx.steering")
 
 MODEL_TYPE = "deepseek_v41"
 
@@ -113,7 +113,7 @@ def _record(st: _Forward, key: str, layer: int, y) -> None:
         return
     n = 1 if st.mode == "rows" else st.n
     view = y.reshape(n, -1, y.shape[-1])
-    for local, glob, p in targets:
+    for local, glob, _p in targets:
         st.capture.setdefault(glob, {}).setdefault(key, {})[layer] = view[local, -1].astype(mx.float32)
 
 
@@ -309,7 +309,7 @@ def install(modules) -> None:
             st.mode, st.offset, st.n, st.cursor = saved
 
     LanguageModel._forward_verify_batched = _forward_verify_batched
-    logger.info("omlx-steer: deepseek_v41 hooks installed")
+    logger.info("steering: deepseek_v41 hooks installed")
 
 
 def _make_engram_call(engram_mod):

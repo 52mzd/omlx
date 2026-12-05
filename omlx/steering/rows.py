@@ -17,9 +17,10 @@ import logging
 import os
 import threading
 from collections import OrderedDict
-from typing import Any, Optional, Sequence
+from collections.abc import Sequence
+from typing import Any
 
-logger = logging.getLogger("omlx_steer")
+logger = logging.getLogger("omlx.steering")
 
 # Effective profile of the HTTP request being handled (None = stock).
 REQUEST_PROFILE: contextvars.ContextVar = contextvars.ContextVar("omlx_steer_request", default=None)
@@ -33,8 +34,8 @@ ROWS: contextvars.ContextVar = contextvars.ContextVar("omlx_steer_rows", default
 PHASE: contextvars.ContextVar = contextvars.ContextVar("omlx_steer_phase", default=None)
 
 _lock = threading.Lock()
-_by_request: "OrderedDict[str, Any]" = OrderedDict()
-_by_uid: "OrderedDict[tuple[int, int], Any]" = OrderedDict()
+_by_request: OrderedDict[str, Any] = OrderedDict()
+_by_uid: OrderedDict[tuple[int, int], Any] = OrderedDict()
 _MAX = 8192
 
 stats = {
@@ -105,7 +106,7 @@ def any_steered_uid(model) -> bool:
 
 
 @contextlib.contextmanager
-def scope(rows: Optional[tuple], phase: Optional[str] = None):
+def scope(rows: tuple | None, phase: str | None = None):
     token = ROWS.set(None if rows is None else tuple(rows))
     ptoken = PHASE.set(phase) if phase is not None else None
     try:
@@ -117,7 +118,7 @@ def scope(rows: Optional[tuple], phase: Optional[str] = None):
 
 
 @contextlib.contextmanager
-def uid_scope(model, uids, phase: Optional[str] = None):
+def uid_scope(model, uids, phase: str | None = None):
     if model is None or uids is None:
         yield
         return
@@ -176,5 +177,5 @@ def _debug_once(kind, n_rows, n_scope):
     if key in _seen_debug:
         return
     _seen_debug.add(key)
-    logger.warning("omlx-steer: ambiguous %s forward rows=%d scope=%d\n%s", kind, n_rows, n_scope,
+    logger.warning("steering: ambiguous %s forward rows=%d scope=%d\n%s", kind, n_rows, n_scope,
                    "".join(traceback.format_stack(limit=12)))

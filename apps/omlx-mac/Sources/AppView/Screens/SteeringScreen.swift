@@ -1,8 +1,8 @@
 // Steering — activation-steering toggle plus a live detector.
 //
-// `steering.enabled` lives only in `<basePath>/settings.json`: the admin
-// settings API has no field for it, so the toggle writes the file through
-// AppConfig and the server picks the value up at its next start.
+// `steering.enabled` is saved through the admin settings API, so the server
+// stays the only writer of settings.json. The hooks load at the server's next
+// start; the toggle offers the restart button and reports the saved value.
 //
 // The status endpoint is served by the steering middleware itself under /v1,
 // outside /admin/api. It is called directly like the other /v1 probes
@@ -19,7 +19,7 @@ struct SteeringScreen: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SteeringToggleSection(vm: vm, basePath: services.config.basePath)
+            SteeringToggleSection(vm: vm)
             SteeringStatusSection(vm: vm)
             SteeringMetricsSection(vm: vm)
             SteeringWaveformSection(vm: vm)
@@ -34,7 +34,6 @@ struct SteeringScreen: View {
 
 private struct SteeringToggleSection: View {
     var vm: SteeringScreenVM
-    let basePath: String
 
     @Environment(\.omlxTheme) private var theme
     @Environment(AppServices.self) private var services
@@ -79,7 +78,7 @@ private struct SteeringToggleSection: View {
                     }
                     RowSwitch(isOn: Binding(
                         get: { vm.enabled },
-                        set: { vm.setEnabled($0, basePath: basePath) }
+                        set: { next in Task { await vm.setEnabled(next, client: services.client) } }
                     ))
                     .tint(theme.greenDot)
                 }
@@ -241,7 +240,7 @@ private struct SteeringECG: View {
     @Environment(\.omlxTheme) private var theme
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60)) { timeline in
+        TimelineView(.animation(minimumInterval: frameInterval, paused: !animates)) { timeline in
             Canvas { context, size in
                 draw(&context, size: size, time: timeline.date.timeIntervalSinceReferenceDate)
             }
@@ -250,6 +249,16 @@ private struct SteeringECG: View {
         .accessibilityLabel(String(localized: "steering.waveform.accessibility",
                                    defaultValue: "Steering detector: \(phase.label)",
                                    comment: "Accessibility label for the steering ECG waveform; placeholder is the status"))
+    }
+
+    /// A ready heartbeat and a new-error flash need frames; the rest is a still
+    /// trace. Reduce Motion keeps the fade but at a fraction of the rate.
+    private var animates: Bool {
+        reduceMotion || phase == .ready || load.errorPulse
+    }
+
+    private var frameInterval: Double {
+        reduceMotion ? 1.0 / 12 : 1.0 / 60
     }
 
     // MARK: Waveform
@@ -462,7 +471,6 @@ final class SteeringScreenVM {
     @ObservationIgnored private var lastSample: (time: Date, requests: Int)?
     @ObservationIgnored private var lastErrorCount = 0
     @ObservationIgnored private var errorPulseTask: Task<Void, Never>?
-    @ObservationIgnored private var loadedEnabled = false
 
     var requests: Int { status?.stats?["requests"] ?? 0 }
     var steeredForwards: Int { status?.stats?["steered_forwards"] ?? 0 }
@@ -489,10 +497,7 @@ final class SteeringScreenVM {
     }
 
     func run(services: AppServices) async {
-        if !loadedEnabled {
-            enabled = AppConfig.steeringEnabled(basePath: services.config.basePath)
-            loadedEnabled = true
-        }
+        await loadEnabled(services: services)
         while !Task.isCancelled {
             await refresh(services: services)
             try? await Task.sleep(for: .seconds(2))
@@ -508,6 +513,7 @@ final class SteeringScreenVM {
             status = nil
             requestsPerMinute = 0
             lastSample = nil
+            lastErrorCount = 0
             phase = .inactive(String(localized: "steering.phase.disabled",
                                      defaultValue: "The server has not loaded steering. Turn it on above, then restart the server.",
                                      comment: "Detector detail when the steering middleware is not installed"))
@@ -515,18 +521,23 @@ final class SteeringScreenVM {
             status = nil
             requestsPerMinute = 0
             lastSample = nil
+            lastErrorCount = 0
             phase = .unreachable(error.omlxDescription)
         }
     }
 
-    func setEnabled(_ next: Bool, basePath: String) {
+    func setEnabled(_ next: Bool, client: OMLXClient) async {
         do {
-            try AppConfig.saveSteeringEnabled(next, basePath: basePath)
+            _ = try await client.updateGlobalSettings(
+                GlobalSettingsPatch(
+                    steering: GlobalSettingsDTO.SteeringSettings(enabled: next)
+                )
+            )
             enabled = next
             restartRequired = true
             lastError = nil
         } catch {
-            // The binding reads `enabled`, so a failed write snaps the switch back.
+            // The binding reads `enabled`, so a failed save snaps the switch back.
             lastError = error.omlxDescription
         }
     }
@@ -539,7 +550,23 @@ final class SteeringScreenVM {
             return
         }
         restartRequired = false
+        await loadEnabled(services: services)
         await refresh(services: services)
+    }
+
+    /// The server reports the saved switch; the file is only the fallback for
+    /// a stopped server, where there is no settings endpoint to ask.
+    private func loadEnabled(services: AppServices) async {
+        do {
+            let settings = try await services.client.getGlobalSettings()
+            enabled = settings.steering?.enabled ?? false
+        } catch {
+            do {
+                enabled = try AppConfig.steeringEnabled(basePath: services.config.basePath)
+            } catch {
+                lastError = error.omlxDescription
+            }
+        }
     }
 
     // MARK: - Internals
@@ -555,7 +582,7 @@ final class SteeringScreenVM {
         }
         lastSample = (now, next.requests)
 
-        let errors = next.recentErrors?.count ?? 0
+        let errors = next.stats?["errors"] ?? 0
         if errors > lastErrorCount { pulseError() }
         lastErrorCount = errors
 
@@ -584,6 +611,9 @@ final class SteeringScreenVM {
                                     comment: "Detector detail when the steering hooks patched nothing"))
         }
         if status.readyAliases.isEmpty {
+            if let reason = status.reason, !reason.isEmpty {
+                return .inactive(reason)
+            }
             return .inactive(String(localized: "steering.phase.no_profiles",
                                     defaultValue: "No profile is ready. Check the steering profiles folder.",
                                     comment: "Detector detail when no steering profile is ready"))

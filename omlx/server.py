@@ -2645,7 +2645,7 @@ def init_server(
                 app=app,
             )
             logger.info("Activation steering: enabled")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.error("Activation steering failed to initialise: %s", exc, exc_info=True)
 
     # Initialize model settings manager

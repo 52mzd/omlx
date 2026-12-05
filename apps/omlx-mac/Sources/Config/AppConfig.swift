@@ -393,36 +393,26 @@ struct AppConfig: Sendable, Equatable, Codable {
         try data.write(to: url, options: [.atomic])
     }
 
-    /// `steering.enabled` is not part of the admin settings API, so the app
-    /// owns this key in settings.json. The server reads it when it starts.
-    static func steeringEnabled(basePath: String) -> Bool {
+    /// The saved value of `steering.enabled`. The server owns the key while it
+    /// runs; the app reads the file only to show the saved value while the
+    /// server is stopped. A missing file or key means off; a file that cannot
+    /// be parsed is an error, not a silent "off".
+    static func steeringEnabled(basePath: String) throws -> Bool {
         let url = settingsURL(basePath: basePath)
-        guard let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let steering = json["steering"] as? [String: Any],
-              let enabled = steering["enabled"] as? Bool
-        else { return false }
-        return enabled
-    }
-
-    static func saveSteeringEnabled(_ enabled: Bool, basePath: String) throws {
-        let url = settingsURL(basePath: basePath)
-        var json: [String: Any] = [:]
-        if FileManager.default.fileExists(atPath: url.path) {
-            let data = try Data(contentsOf: url)
-            guard let existing = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            json = existing
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        let data = try Data(contentsOf: url)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
         }
-        var steering = (json["steering"] as? [String: Any]) ?? [:]
-        steering["enabled"] = enabled
-        json["steering"] = steering
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        let data = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted])
-        try data.write(to: url, options: [.atomic])
+        guard let steeringValue = json["steering"] else { return false }
+        guard let steering = steeringValue as? [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        guard let enabledValue = steering["enabled"] else { return false }
+        guard let enabled = enabledValue as? Bool else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return enabled
     }
 
     // MARK: - Internal

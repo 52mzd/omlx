@@ -8,7 +8,7 @@ import logging
 
 from . import rows as R
 
-logger = logging.getLogger("omlx_steer")
+logger = logging.getLogger("omlx.steering")
 
 PINNED = {
     "omlx.request": [
@@ -253,7 +253,7 @@ def patch_batch_generator(mod) -> None:
     mod.apply = apply
     if getattr(__import__("mlx_lm.generate", fromlist=["GenerationBatch"]).GenerationBatch, "_omlx_mtp_patched", False):
         _wrap_generation_batch()
-    logger.info("omlx-steer: %d MTP row helpers scoped", n)
+    logger.info("steering: %d MTP row helpers scoped", n)
 
 
 def patch_fused_batch(mod) -> None:

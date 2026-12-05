@@ -27,6 +27,7 @@ from omlx.settings import (
     SamplingSettings,
     SchedulerSettings,
     ServerSettings,
+    SteeringSettings,
     UsageSettings,
     burst_decode_env,
     get_settings,
@@ -3429,3 +3430,33 @@ def test_inference_opt_in_keeps_network_management_requirements(
         allow_unauthenticated_inference=True,
     )
     assert any("non-loopback" in error for error in settings.validate())
+
+
+def test_steering_settings_round_trip():
+    settings = SteeringSettings(
+        enabled=True,
+        profiles_dir="~/omlx-steer-data/profiles",
+        sweep_enabled=True,
+    )
+    assert settings.to_dict() == {
+        "enabled": True,
+        "profiles_dir": "~/omlx-steer-data/profiles",
+        "sweep_enabled": True,
+    }
+    assert SteeringSettings.from_dict(settings.to_dict()) == settings
+    assert SteeringSettings.from_dict({}).to_dict() == {
+        "enabled": False,
+        "profiles_dir": None,
+        "sweep_enabled": False,
+    }
+
+
+def test_steering_section_survives_settings_save_and_load(tmp_path):
+    settings = GlobalSettings(base_path=tmp_path)
+    settings.steering.enabled = True
+    settings.steering.profiles_dir = str(tmp_path / "profiles")
+    settings.save()
+
+    loaded = GlobalSettings.load(base_path=tmp_path)
+    assert loaded.steering.enabled is True
+    assert loaded.steering.profiles_dir == str(tmp_path / "profiles")

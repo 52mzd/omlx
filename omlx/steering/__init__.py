@@ -8,7 +8,8 @@ but per request and without re-quantising the checkpoint.
 
 The hooks are installed by :func:`install`, which oMLX calls during startup when
 ``settings.steering.enabled`` is true. Because this module ships inside oMLX, the
-upstream sources it wraps are pinned only as a drift warning, not as a gate.
+upstream sources it wraps are pinned by source hash: a mismatch leaves that
+module unpatched instead of silently running against changed code.
 """
 
 from __future__ import annotations
@@ -25,11 +26,9 @@ import threading
 from pathlib import Path
 
 __version__ = "0.1.0"
-logger = logging.getLogger("omlx_steer")
+logger = logging.getLogger("omlx.steering")
 
 SUPPORTED_OMLX = ("0.8.5",)
-# Native builds share the source tree, so a version mismatch is informational.
-STRICT_VERSION = os.environ.get("OMLX_STEERING_STRICT") == "1"
 PINS_FILE = Path(os.environ.get("OMLX_STEER_PINS") or Path(__file__).with_name("pins.json"))
 
 
@@ -90,6 +89,7 @@ class State:
             "omlx": self.omlx_version,
             "sweep": self.store.sweep_enabled,
             "failed": failed,
+            "reason": self.reason,
             "patched": patched,
             "aliases": aliases,
             "stats": {**dict(rows.stats), **snap["stats"]},
@@ -157,12 +157,12 @@ def _apply_module(state, pins, name, module, names, patch):
         state.failed[name] = err
         state.reason = err
         obs.event("error", stage="patch", module=name, detail=err)
-        logger.error("omlx-steer: not patching %s: %s", name, err)
+        logger.error("steering: not patching %s: %s", name, err)
         return
     patch(module)
     state.patched.add(name)
     obs.event("patch", module=name)
-    logger.info("omlx-steer: patched %s", name)
+    logger.info("steering: patched %s", name)
 
 
 def _apply_adapter(state, pins, adapter):
@@ -179,7 +179,7 @@ def _apply_adapter(state, pins, adapter):
             state.failed[name] = err
             state.reason = err
             obs.event("error", stage="adapter", model_type=adapter["model_type"], module=name, detail=err)
-            logger.error("omlx-steer: adapter %s disabled: %s", adapter["model_type"], err)
+            logger.error("steering: adapter %s disabled: %s", adapter["model_type"], err)
             return
     try:
         adapter["install"](modules)
@@ -187,7 +187,7 @@ def _apply_adapter(state, pins, adapter):
         state.failed[adapter["model_type"]] = f"adapter install failed: {exc}"
         state.reason = state.failed[adapter["model_type"]]
         obs.event("error", stage="adapter", model_type=adapter["model_type"], detail=str(exc))
-        logger.exception("omlx-steer: adapter %s install failed", adapter["model_type"])
+        logger.exception("steering: adapter %s install failed", adapter["model_type"])
         return
     state.patched.update(adapter["modules"])
     for name in adapter["modules"]:
@@ -236,7 +236,10 @@ def install(
     global STATE
     from .profiles import ProfileStore
 
-    root = Path(profiles_dir or os.environ.get("OMLX_STEER_PROFILES", Path.home() / "omlx-steer-data" / "profiles"))
+    if profiles_dir is None:
+        root = Path(os.environ.get("OMLX_STEER_PROFILES", Path.home() / "omlx-steer-data" / "profiles"))
+    else:
+        root = Path(profiles_dir).expanduser()
     if sweep is None:
         sweep = os.environ.get("OMLX_STEER_SWEEP", "") == "1"
     state = State(ProfileStore(root, sweep_enabled=sweep))
@@ -249,17 +252,11 @@ def install(
     state.omlx_version = omlx_version
     obs.event("install", version=__version__, omlx=omlx_version, profiles=str(root), sweep=bool(sweep))
 
-    if omlx_version not in SUPPORTED_OMLX and STRICT_VERSION:
-        state.failed["omlx"] = f"oMLX {omlx_version} is not supported (pinned {SUPPORTED_OMLX})"
-        state.reason = state.failed["omlx"]
-        obs.event("error", stage="version", detail=state.reason)
-        logger.error("steering: %s; steering disabled", state.reason)
-        _install_middleware_hook(state)
-        return state
+    # The pins below are the gate: a module whose source changed upstream stays
+    # unpatched. The version string is only a hint for a rebase.
     if omlx_version not in SUPPORTED_OMLX:
-        obs.event("install", version=__version__, omlx=omlx_version, pinned=SUPPORTED_OMLX)
         logger.info(
-            "steering: built against %s, running %s (drift tolerated in native mode)",
+            "steering: built against %s, running %s",
             SUPPORTED_OMLX, omlx_version,
         )
     try:
@@ -268,8 +265,8 @@ def install(
         state.failed["pins"] = f"cannot read {PINS_FILE}: {exc}"
         state.reason = state.failed["pins"]
         obs.event("error", stage="pins", detail=state.reason)
-        logger.error("omlx-steer: %s; steering disabled", state.reason)
-        _install_middleware_hook(state)
+        logger.error("steering: %s; steering disabled", state.reason)
+        _install_middleware_hook(state, app)
         return state
     plan, adapter = _plan()
     # fused_batch is imported lazily by the first shared MTP verify; it is
@@ -289,23 +286,24 @@ def install(
             hook(sys.modules[name])
             hooks.pop(name)
     sys.meta_path.insert(0, _Finder(hooks))
+    _install_middleware_hook(state, app)
+    logger.info("steering %s: profiles in %s, sweep %s", __version__, root, "on" if sweep else "off")
+    return state
+
+
+def _install_middleware_hook(state, app=None):
     if app is not None:
         from .middleware import SteerMiddleware
 
         app.add_middleware(SteerMiddleware, state=state)
         logger.info("steering: middleware attached")
-    else:
-        _install_middleware_hook(state)
-    logger.info("steering %s: profiles in %s, sweep %s", __version__, root, "on" if sweep else "off")
-    return state
+        return
 
-
-def _install_middleware_hook(state):
     def add(module):
         from .middleware import SteerMiddleware
 
         module.app.add_middleware(SteerMiddleware, state=state)
-        logger.info("omlx-steer: middleware installed")
+        logger.info("steering: middleware installed")
 
     if "omlx.server" in sys.modules:
         add(sys.modules["omlx.server"])

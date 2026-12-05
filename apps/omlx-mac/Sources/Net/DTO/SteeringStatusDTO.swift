@@ -20,6 +20,8 @@ struct SteeringStatusDTO: Decodable, Equatable, Sendable {
     let omlx: String?
     let sweep: Bool?
     let failed: [String: String]?
+    /// Why the aliases are not ready yet, when the server knows.
+    let reason: String?
     let patched: [String]?
     let aliases: [String: AliasInfo]?
     let stats: [String: Int]?

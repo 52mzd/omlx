@@ -15,7 +15,7 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 
-logger = logging.getLogger("omlx_steer")
+logger = logging.getLogger("omlx.steering")
 
 LOG_DIR = Path(os.environ.get("OMLX_STEER_LOG_DIR") or Path.home() / "omlx-steer-data" / "logs")
 LOG_FILE = LOG_DIR / "steer.jsonl"
@@ -45,7 +45,7 @@ def event(name: str, **fields) -> None:
     try:
         line = json.dumps(record, ensure_ascii=False) + "\n"
     except (TypeError, ValueError) as exc:
-        logger.debug("omlx-steer: log record not serialisable: %s", exc)
+        logger.debug("steering: log record not serialisable: %s", exc)
         line = None
     with _lock:
         if name == "error":
@@ -60,7 +60,7 @@ def event(name: str, **fields) -> None:
             with LOG_FILE.open("a", encoding="utf-8") as fh:
                 fh.write(line)
         except OSError as exc:
-            logger.debug("omlx-steer: log write failed: %s", exc)
+            logger.debug("steering: log write failed: %s", exc)
 
 
 def count(key: str, n: int = 1) -> None:

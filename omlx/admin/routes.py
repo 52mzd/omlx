@@ -798,6 +798,14 @@ class DashboardLayoutRequest(BaseModel):
         return kept or _default_serving_tiles()
 
 
+class SteeringSettingsRequest(BaseModel):
+    """Patch for the `steering` section; an omitted field keeps its value."""
+
+    enabled: bool | None = None
+    profiles_dir: str | None = None
+    sweep_enabled: bool | None = None
+
+
 class GlobalSettingsRequest(BaseModel):
     """Request model for updating global server settings."""
 
@@ -929,6 +937,9 @@ class GlobalSettingsRequest(BaseModel):
     splash_max_concurrent_requests: int | None = None
     transformers_engine_enabled: bool | None = None
     latest_transformers_enabled: bool | None = None
+
+    # Activation steering. Omitted or null keeps the saved section.
+    steering: SteeringSettingsRequest | None = None
 
     # UI settings
     ui_language: str | None = None
@@ -5324,6 +5335,11 @@ def _global_settings_response(global_settings):
             "transformers_engine_enabled": global_settings.integrations.transformers_engine_enabled,
             "latest_transformers_enabled": global_settings.integrations.latest_transformers_enabled,
         },
+        "steering": {
+            "enabled": global_settings.steering.enabled,
+            "profiles_dir": global_settings.steering.profiles_dir,
+            "sweep_enabled": global_settings.steering.sweep_enabled,
+        },
         "external_engines": {
             "splash": _splash_status(global_settings),
             "transformers": _transformers_status(global_settings),
@@ -6473,6 +6489,24 @@ async def update_global_settings(
             f"markitdown_expose_model={global_settings.integrations.markitdown_expose_model}, "
             f"markitdown_pdf_processing_engine={global_settings.integrations.markitdown_pdf_processing_engine}, "
             f"web_search_provider={global_settings.integrations.web_search_provider}"
+        )
+
+    # Activation steering. The server owns this section: every save rewrites
+    # settings.json, so a field the client left out keeps its saved value.
+    if request.steering is not None:
+        settings_steering = global_settings.steering
+        if request.steering.enabled is not None:
+            settings_steering.enabled = request.steering.enabled
+        if "profiles_dir" in request.steering.model_fields_set:
+            settings_steering.profiles_dir = request.steering.profiles_dir or None
+        if request.steering.sweep_enabled is not None:
+            settings_steering.sweep_enabled = request.steering.sweep_enabled
+        runtime_applied.append("steering")
+        logger.info(
+            "Steering settings updated: enabled=%s profiles_dir=%s sweep=%s",
+            settings_steering.enabled,
+            settings_steering.profiles_dir,
+            settings_steering.sweep_enabled,
         )
 
     # Apply UI settings

@@ -20,11 +20,15 @@ import json
 import logging
 from urllib.parse import quote, unquote
 
+from fastapi import HTTPException
+from fastapi import Request as FastAPIRequest
+from fastapi.security import HTTPAuthorizationCredentials
+
 from . import observability as obs
 from . import rows as R
 from .profiles import ProfileError
 
-logger = logging.getLogger("omlx_steer")
+logger = logging.getLogger("omlx.steering")
 
 _POST_PATHS = (
     "/v1/chat/completions",
@@ -50,10 +54,38 @@ class SteerMiddleware:
         if method == "GET" and path.startswith(_MODEL_PREFIX):
             return await self._model(scope, receive, send, unquote(path[len(_MODEL_PREFIX):]))
         if method == "GET" and path == "/v1/omlx-steer/status":
-            return await _json(send, 200, self.state.status())
+            return await self._status(scope, send)
         if method == "POST" and path in _POST_PATHS:
             return await self._post(scope, receive, send)
         return await self.app(scope, receive, send)
+
+    # -- GET /v1/omlx-steer/status -----------------------------------------
+    async def _status(self, scope, send):
+        if not await self._authorized(scope, send):
+            return
+        await _json(send, 200, self.state.status())
+
+    async def _authorized(self, scope, send) -> bool:
+        """The status route carries the same key as the routes it reports on.
+
+        The middleware answers it before FastAPI's dependencies run, so the
+        check is the server's own; without a server state to read (or an
+        already-imported server module) the route stays open on this machine.
+        """
+        try:
+            from omlx.server import verify_inference_api_key
+        except ImportError:
+            return True
+        try:
+            await verify_inference_api_key(FastAPIRequest(scope), _bearer(scope))
+        except HTTPException as exc:
+            await _json(
+                send,
+                exc.status_code,
+                {"error": {"message": exc.detail, "type": "omlx_steer"}},
+            )
+            return False
+        return True
 
     # -- POST -------------------------------------------------------------
     async def _post(self, scope, receive, send):
@@ -185,6 +217,16 @@ class SteerMiddleware:
         headers.append((b"content-length", str(len(body)).encode()))
         await send(dict(start, headers=headers))
         await send({"type": "http.response.body", "body": body, "more_body": False})
+
+
+def _bearer(scope) -> HTTPAuthorizationCredentials | None:
+    for key, value in scope.get("headers", []):
+        if key.lower() != b"authorization":
+            continue
+        scheme, _, token = value.decode("latin-1").partition(" ")
+        if scheme.lower() == "bearer" and token:
+            return HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+    return None
 
 
 def _replay(messages, receive=None):

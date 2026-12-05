@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-logger = logging.getLogger("omlx_steer")
+logger = logging.getLogger("omlx.steering")
 
 WRITERS = ("attn", "ffn", "engram")
 MTP_MODES = ("last", "own", "none")
@@ -134,7 +134,7 @@ class ProfileStore:
             try:
                 raw = self._read(path)
             except Exception as exc:  # a broken file must not hide the others
-                logger.error("omlx-steer: profile %s unreadable: %s", path.name, exc)
+                logger.error("steering: profile %s unreadable: %s", path.name, exc)
                 continue
             if raw.get("sweep") and not self.sweep_enabled:
                 continue

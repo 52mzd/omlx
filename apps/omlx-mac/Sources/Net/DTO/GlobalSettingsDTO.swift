@@ -49,6 +49,7 @@ struct GlobalSettingsDTO: Codable, Equatable, Sendable {
     let network: NetworkDTO?
     let claudeCode: ClaudeCodeSettings?
     let integrations: IntegrationsSettings?
+    let steering: SteeringSettings?
     let externalEngines: ExternalEnginesStatus?
     let mcp: MCPSettings?
     let usage: UsageSettings?
@@ -216,6 +217,15 @@ struct GlobalSettingsDTO: Codable, Equatable, Sendable {
         let latestTransformersEnabled: Bool?
     }
 
+    /// Mirrors the `steering` block. The server owns this section: it is read
+    /// at startup and rewritten on every settings save. Patched as a nested
+    /// object; an omitted field keeps its saved value.
+    struct SteeringSettings: Codable, Equatable, Sendable {
+        var enabled: Bool? = nil
+        var profilesDir: String? = nil
+        var sweepEnabled: Bool? = nil
+    }
+
     /// Read-only `external_engines` block: the launcher each external engine
     /// would run on this Mac, and the models it serves now.
     struct ExternalEnginesStatus: Codable, Equatable, Sendable {
@@ -349,6 +359,10 @@ struct GlobalSettingsPatch: Encodable, Equatable, Sendable {
     var integrationsHermesModel: String? = nil
     var integrationsCopilotModel: String? = nil
     var integrationsDshModel: String? = nil
+
+    /// Activation steering. Nested, so a field left nil is omitted from the
+    /// body and keeps its saved value on the server.
+    var steering: GlobalSettingsDTO.SteeringSettings? = nil
 
     // MarkItDown document conversion.
     var markitdownEnabled: Bool? = nil

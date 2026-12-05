@@ -64,7 +64,8 @@ Steered responses carry `X-Omlx-Steer: <alias>@<sha>`; stock requests do not.
 
 Structured events go to `~/omlx-steer-data/logs/steer.jsonl`
 (`OMLX_STEER_LOG_DIR` overrides, `OMLX_STEER_LOG=0` disables).
-`OMLX_STEERING_STRICT=1` turns the version check back into a hard gate.
+A module whose source hash no longer matches `pins.json` stays unpatched and
+shows up in `failed` on the status route.
 
 ## Scope
 

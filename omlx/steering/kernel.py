@@ -8,7 +8,7 @@ plain MLX ops instead and serves as the reference.
 
 from __future__ import annotations
 
-from functools import lru_cache
+from functools import cache
 
 import mlx.core as mx
 
@@ -59,7 +59,7 @@ _SOURCE = r"""
 _TPG = 256
 
 
-@lru_cache(maxsize=None)
+@cache
 def _kernel():
     return mx.fast.metal_kernel(
         name="omlx_steer_masked_project",
