@@ -393,6 +393,38 @@ struct AppConfig: Sendable, Equatable, Codable {
         try data.write(to: url, options: [.atomic])
     }
 
+    /// `steering.enabled` is not part of the admin settings API, so the app
+    /// owns this key in settings.json. The server reads it when it starts.
+    static func steeringEnabled(basePath: String) -> Bool {
+        let url = settingsURL(basePath: basePath)
+        guard let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let steering = json["steering"] as? [String: Any],
+              let enabled = steering["enabled"] as? Bool
+        else { return false }
+        return enabled
+    }
+
+    static func saveSteeringEnabled(_ enabled: Bool, basePath: String) throws {
+        let url = settingsURL(basePath: basePath)
+        var json: [String: Any] = [:]
+        if FileManager.default.fileExists(atPath: url.path) {
+            let data = try Data(contentsOf: url)
+            guard let existing = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            json = existing
+        }
+        var steering = (json["steering"] as? [String: Any]) ?? [:]
+        steering["enabled"] = enabled
+        json["steering"] = steering
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        let data = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted])
+        try data.write(to: url, options: [.atomic])
+    }
+
     // MARK: - Internal
 
     /// Subset of `<basePath>/settings.json` we project into AppConfig.

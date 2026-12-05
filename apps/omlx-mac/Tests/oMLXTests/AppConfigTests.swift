@@ -153,6 +153,30 @@ final class AppConfigTests: XCTestCase {
                        "cache.ssd_cache_dir is not in AppConfig's slice")
     }
 
+    func testSteeringEnabledRoundTripsAndPreservesOtherFields() throws {
+        // No settings.json yet: steering is off by default.
+        XCTAssertFalse(AppConfig.steeringEnabled(basePath: tempBase))
+
+        let url = AppConfig.settingsURL(basePath: tempBase)
+        let original = Data(#"{"server":{"port":8000},"steering":{"profiles_dir":"/profiles"},"unknown":{"x":1}}"#.utf8)
+        try original.write(to: url)
+
+        try AppConfig.saveSteeringEnabled(true, basePath: tempBase)
+        XCTAssertTrue(AppConfig.steeringEnabled(basePath: tempBase))
+        var expected = try JSONSerialization.jsonObject(with: original) as! [String: Any]
+        var steering = expected["steering"] as! [String: Any]
+        steering["enabled"] = true
+        expected["steering"] = steering
+        let actual = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! NSDictionary
+        XCTAssertEqual(actual, expected as NSDictionary)
+
+        // Corrupt storage is rejected instead of overwritten.
+        let corrupt = Data("{broken".utf8)
+        try corrupt.write(to: url)
+        XCTAssertThrowsError(try AppConfig.saveSteeringEnabled(false, basePath: tempBase))
+        XCTAssertEqual(try Data(contentsOf: url), corrupt)
+    }
+
     func testWildcardBindAddressUsesHostKeyButConnectsViaLoopback() throws {
         let cfg = AppConfig(
             bindAddress: "0.0.0.0",

@@ -1,0 +1,634 @@
+// Steering — activation-steering toggle plus a live detector.
+//
+// `steering.enabled` lives only in `<basePath>/settings.json`: the admin
+// settings API has no field for it, so the toggle writes the file through
+// AppConfig and the server picks the value up at its next start.
+//
+// The status endpoint is served by the steering middleware itself under /v1,
+// outside /admin/api. It is called directly like the other /v1 probes
+// (AskAISettings.remoteModels) rather than through OMLXClient.
+//
+// Polling is on-screen-only: the `.task` below is cancelled when the view goes
+// away.
+
+import SwiftUI
+
+struct SteeringScreen: View {
+    @Environment(AppServices.self) private var services
+    @State private var vm = SteeringScreenVM()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SteeringToggleSection(vm: vm, basePath: services.config.basePath)
+            SteeringStatusSection(vm: vm)
+            SteeringMetricsSection(vm: vm)
+            SteeringWaveformSection(vm: vm)
+
+            FooterBar(error: vm.lastError)
+        }
+        .task { await vm.run(services: services) }
+    }
+}
+
+// MARK: - Toggle
+
+private struct SteeringToggleSection: View {
+    var vm: SteeringScreenVM
+    let basePath: String
+
+    @Environment(\.omlxTheme) private var theme
+    @Environment(AppServices.self) private var services
+
+    private var restartNotice: String? {
+        vm.restartRequired
+            ? String(localized: "steering.toggle.restart_notice",
+                     defaultValue: "Restart the server to apply this change.",
+                     comment: "Warning under the steering toggle after it is saved")
+            : nil
+    }
+
+    var body: some View {
+        SectionHeader(
+            String(localized: "steering.section.title",
+                   defaultValue: "Activation Steering",
+                   comment: "Section header for the steering on/off switch"),
+            subtitle: String(localized: "steering.section.subtitle",
+                             defaultValue: "Serves behaviour variants of one loaded model through steering profiles.",
+                             comment: "Subtitle for the steering on/off section")
+        )
+
+        ListGroup {
+            Row(
+                label: String(localized: "steering.toggle.label",
+                              defaultValue: "Enable Steering",
+                              comment: "Row label for the steering on/off switch"),
+                sublabel: String(localized: "steering.toggle.subtitle",
+                                 defaultValue: "The server installs the steering hooks when it starts.",
+                                 comment: "Sublabel for the steering on/off switch"),
+                warning: restartNotice,
+                isLast: true
+            ) {
+                HStack(spacing: 7) {
+                    if vm.restartRequired {
+                        Button(String(localized: "steering.toggle.restart",
+                                      defaultValue: "Restart Server",
+                                      comment: "Button that restarts the server to apply the steering toggle")) {
+                            Task { await vm.restartServer(services: services) }
+                        }
+                        .buttonStyle(.omlx(.normal, size: .small))
+                    }
+                    RowSwitch(isOn: Binding(
+                        get: { vm.enabled },
+                        set: { vm.setEnabled($0, basePath: basePath) }
+                    ))
+                    .tint(theme.greenDot)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Status
+
+private struct SteeringStatusSection: View {
+    var vm: SteeringScreenVM
+
+    @Environment(\.omlxTheme) private var theme
+
+    var body: some View {
+        SectionHeader(
+            String(localized: "steering.status.title",
+                   defaultValue: "Detector",
+                   comment: "Section header for the steering detector status"),
+            subtitle: statusSubtitle
+        )
+
+        ListGroup {
+            Row(
+                label: String(localized: "steering.status.label",
+                              defaultValue: "Status",
+                              comment: "Row label for the steering detector status"),
+                sublabel: vm.phase.detail,
+                isLast: true
+            ) {
+                StatusPill(status: .custom(
+                    color: phaseColor,
+                    label: vm.phase.label,
+                    fillBg: true
+                ))
+            }
+        }
+    }
+
+    private var statusSubtitle: String? {
+        guard let status = vm.status else { return nil }
+        var parts: [String] = []
+        if let version = status.version, !version.isEmpty {
+            parts.append(String(localized: "steering.status.plugin",
+                                defaultValue: "steering \(version)",
+                                comment: "Detector subtitle: steering plugin version; placeholder is the version"))
+        }
+        if let omlx = status.omlx, !omlx.isEmpty {
+            parts.append(String(localized: "steering.status.omlx",
+                                defaultValue: "oMLX \(omlx)",
+                                comment: "Detector subtitle: oMLX version; placeholder is the version"))
+        }
+        parts.append(String(localized: "steering.status.modules",
+                            defaultValue: "\(status.patched?.count ?? 0) modules patched",
+                            comment: "Detector subtitle: number of patched modules; placeholder is the count"))
+        return parts.joined(separator: " · ")
+    }
+
+    private var phaseColor: Color {
+        switch vm.phase {
+        case .ready:       return theme.greenDot
+        case .inactive:    return theme.amberDot
+        case .unreachable: return theme.redDot
+        }
+    }
+}
+
+// MARK: - Metrics
+
+private struct SteeringMetricsSection: View {
+    var vm: SteeringScreenVM
+
+    var body: some View {
+        SectionHeader(
+            String(localized: "steering.metrics.title",
+                   defaultValue: "Traffic",
+                   comment: "Section header for the steering traffic metrics"),
+            subtitle: String(localized: "steering.metrics.subtitle",
+                             defaultValue: "Read from /v1/omlx-steer/status every 2 seconds.",
+                             comment: "Subtitle for the steering traffic metrics")
+        )
+
+        ListGroup {
+            MetricRow(
+                label: String(localized: "steering.metrics.aliases",
+                              defaultValue: "Ready Aliases",
+                              comment: "Row label for the steering alias list"),
+                value: vm.aliasSummary,
+                isLast: false
+            )
+            MetricRow(
+                label: String(localized: "steering.metrics.requests",
+                              defaultValue: "Requests",
+                              comment: "Row label for the request counter"),
+                value: vm.requests.formatted(),
+                isLast: false
+            )
+            MetricRow(
+                label: String(localized: "steering.metrics.forwards",
+                              defaultValue: "Steered Forwards",
+                              comment: "Row label for the steered-forward counter"),
+                value: vm.steeredForwards.formatted(),
+                isLast: true
+            )
+        }
+    }
+}
+
+private struct MetricRow: View {
+    let label: String
+    let value: String
+    let isLast: Bool
+
+    @Environment(\.omlxTheme) private var theme
+
+    var body: some View {
+        Row(label: label, isLast: isLast) {
+            Text(value)
+                .font(.omlxText(DesignTokens.FontSize.body, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(theme.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+}
+
+// MARK: - Waveform
+
+private struct SteeringWaveformSection: View {
+    var vm: SteeringScreenVM
+
+    var body: some View {
+        SectionHeader(
+            String(localized: "steering.waveform.title",
+                   defaultValue: "Signal",
+                   comment: "Section header for the steering ECG waveform"),
+            subtitle: String(localized: "steering.waveform.subtitle",
+                             defaultValue: "The trace beats faster as requests arrive.",
+                             comment: "Subtitle for the steering ECG waveform")
+        )
+
+        ListGroup {
+            FreeRow(isLast: true, verticalPadding: 12) {
+                SteeringECG(phase: vm.phase, load: vm.load)
+            }
+        }
+    }
+}
+
+/// A scrolling PQRST trace. The color carries the state; the request rate
+/// drives the heart period.
+private struct SteeringECG: View {
+    let phase: SteeringPhase
+    var load = SteeringLoad()
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.omlxTheme) private var theme
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 60)) { timeline in
+            Canvas { context, size in
+                draw(&context, size: size, time: timeline.date.timeIntervalSinceReferenceDate)
+            }
+        }
+        .frame(height: 160)
+        .accessibilityLabel(String(localized: "steering.waveform.accessibility",
+                                   defaultValue: "Steering detector: \(phase.label)",
+                                   comment: "Accessibility label for the steering ECG waveform; placeholder is the status"))
+    }
+
+    // MARK: Waveform
+
+    /// One PQRST complex on 0...1.
+    private func sample(_ p: Double) -> Double {
+        let x = p < 0 ? p + 1 : p
+        let P = bump(x, 0.16, 0.030) * 0.16
+        let Q = bump(x, 0.295, 0.007) * -0.14
+        let R = bump(x, 0.310, 0.007) * 1.00
+        let S = bump(x, 0.330, 0.009) * -0.26
+        let T = bump(x, 0.520, 0.045) * 0.30
+        return P + Q + R + S + T
+    }
+
+    private func bump(_ x: Double, _ center: Double, _ width: Double) -> Double {
+        let d = (x - center) / width
+        return exp(-d * d)
+    }
+
+    private var traceColor: Color {
+        switch phase {
+        case .ready:       return theme.greenDot
+        case .inactive:    return theme.amberDot
+        case .unreachable: return theme.redDot
+        }
+    }
+
+    private var beatsOnScreen: Double {
+        phase == .ready ? 3.0 : 4.0
+    }
+
+    /// A failed connection breaks the trace instead of drawing a full complex.
+    private var broken: Bool {
+        if case .unreachable = phase { return true }
+        return false
+    }
+
+    // MARK: Drawing
+
+    private func draw(_ context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+        drawGrid(&context, size: size)
+
+        let midY = size.height * 0.52
+        let amplitude = size.height * 0.34 * load.amplitude
+        let inset: CGFloat = 6
+        let width = size.width - inset * 2
+        guard width > 0 else { return }
+
+        let color = traceColor
+        let opacity = traceOpacity(time)
+
+        var trace = Path()
+        var started = false
+        let step: CGFloat = 1.5
+        var x = inset
+        while x <= inset + width {
+            let u = Double((x - inset) / width)
+            var value = sample(scrollPhase(u, time: time))
+
+            if broken && u > 0.62 && u < 0.70 {
+                value = 0
+            }
+
+            let y = midY - CGFloat(value) * amplitude
+            if started {
+                trace.addLine(to: CGPoint(x: x, y: y))
+            } else {
+                trace.move(to: CGPoint(x: x, y: y))
+                started = true
+            }
+            x += step
+        }
+
+        if phase == .ready {
+            var glow = context
+            glow.addFilter(.blur(radius: 6))
+            glow.stroke(trace, with: .color(color.opacity(0.45)), lineWidth: 3)
+        }
+
+        context.stroke(trace, with: .color(color.opacity(opacity)), lineWidth: 2)
+
+        // A new server error flashes the trace red once; the steady state
+        // keeps the state color.
+        if load.errorPulse {
+            var alarm = context
+            alarm.addFilter(.blur(radius: 3))
+            alarm.stroke(trace, with: .color(.red.opacity(0.85)), lineWidth: 2.5)
+            context.stroke(trace, with: .color(.red.opacity(0.6)), lineWidth: 1.5)
+        }
+
+        if let last = trace.currentPoint {
+            context.fill(
+                Path(ellipseIn: CGRect(x: last.x - 3, y: last.y - 3, width: 6, height: 6)),
+                with: .color(color.opacity(opacity))
+            )
+        }
+    }
+
+    /// Reduce Motion holds the trace still and pulses its opacity instead.
+    private func traceOpacity(_ time: TimeInterval) -> Double {
+        if reduceMotion {
+            return 0.55 + 0.35 * (0.5 + 0.5 * sin(time * 1.8))
+        }
+        switch phase {
+        case .ready:       return 0.95
+        case .inactive:    return 0.55
+        case .unreachable: return 0.85
+        }
+    }
+
+    private func scrollPhase(_ u: Double, time: TimeInterval) -> Double {
+        guard !reduceMotion else {
+            let fixed = u * beatsOnScreen
+            return fixed - floor(fixed)
+        }
+        let raw = time / load.period - u * beatsOnScreen
+        return raw - floor(raw)
+    }
+
+    private func drawGrid(_ context: inout GraphicsContext, size: CGSize) {
+        let minor: CGFloat = 8
+        let major: CGFloat = 40
+        let minorColor = Color.secondary.opacity(0.06)
+        let majorColor = Color.secondary.opacity(0.12)
+
+        var x: CGFloat = 0
+        while x <= size.width {
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: 0))
+            line.addLine(to: CGPoint(x: x, y: size.height))
+            let isMajor = x.truncatingRemainder(dividingBy: major) < 0.5
+            context.stroke(line, with: .color(isMajor ? majorColor : minorColor), lineWidth: isMajor ? 0.8 : 0.4)
+            x += minor
+        }
+
+        var y: CGFloat = 0
+        while y <= size.height {
+            var line = Path()
+            line.move(to: CGPoint(x: 0, y: y))
+            line.addLine(to: CGPoint(x: size.width, y: y))
+            let isMajor = y.truncatingRemainder(dividingBy: major) < 0.5
+            context.stroke(line, with: .color(isMajor ? majorColor : minorColor), lineWidth: isMajor ? 0.8 : 0.4)
+            y += minor
+        }
+    }
+}
+
+// MARK: - Screen state
+
+/// Three states the detector can report: the steering hooks are live, the
+/// server is up but steering is not loaded, or the status call itself failed.
+enum SteeringPhase: Equatable, Sendable {
+    case ready
+    case inactive(String)
+    case unreachable(String)
+
+    var label: String {
+        switch self {
+        case .ready:
+            return String(localized: "steering.phase.ready",
+                          defaultValue: "Ready",
+                          comment: "Detector status: steering is loaded and profiles are ready")
+        case .inactive:
+            return String(localized: "steering.phase.inactive",
+                          defaultValue: "Not Loaded",
+                          comment: "Detector status: the server has not loaded steering")
+        case .unreachable:
+            return String(localized: "steering.phase.unreachable",
+                          defaultValue: "Connection Failed",
+                          comment: "Detector status: the status endpoint could not be reached")
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .ready:
+            return String(localized: "steering.phase.ready.detail",
+                          defaultValue: "Steering hooks installed and at least one profile is ready.",
+                          comment: "Detector detail when steering is ready")
+        case .inactive(let reason), .unreachable(let reason):
+            return reason
+        }
+    }
+}
+
+/// Heart rate inputs for the waveform. `period` is one beat in seconds,
+/// `amplitude` scales the PQRST complex, `errorPulse` flashes a new error.
+struct SteeringLoad: Equatable, Sendable {
+    var period: Double = 1.6
+    var amplitude: Double = 1.0
+    var errorPulse: Bool = false
+}
+
+@MainActor
+@Observable
+final class SteeringScreenVM {
+    private(set) var enabled = false
+    private(set) var restartRequired = false
+    private(set) var phase: SteeringPhase = .inactive(
+        String(localized: "steering.phase.waiting",
+               defaultValue: "Waiting for the first status sample.",
+               comment: "Detector detail before the first poll returns")
+    )
+    private(set) var status: SteeringStatusDTO?
+    private(set) var requestsPerMinute: Double = 0
+    private(set) var errorPulse = false
+    var lastError: String?
+
+    @ObservationIgnored private var lastSample: (time: Date, requests: Int)?
+    @ObservationIgnored private var lastErrorCount = 0
+    @ObservationIgnored private var errorPulseTask: Task<Void, Never>?
+    @ObservationIgnored private var loadedEnabled = false
+
+    var requests: Int { status?.stats?["requests"] ?? 0 }
+    var steeredForwards: Int { status?.stats?["steered_forwards"] ?? 0 }
+
+    var aliasSummary: String {
+        guard let status else { return "—" }
+        let ready = status.readyAliases
+        return ready.isEmpty
+            ? String(localized: "steering.metrics.none",
+                     defaultValue: "None",
+                     comment: "Value shown when no steering alias is ready")
+            : ready.joined(separator: ", ")
+    }
+
+    /// Idle (no requests) keeps a calm 1.6 s heartbeat; a busy server (60
+    /// requests per minute) beats every 0.45 s.
+    var load: SteeringLoad {
+        let busy = min(1, max(0, requestsPerMinute / 60))
+        return SteeringLoad(
+            period: 1.6 - (1.6 - 0.45) * busy,
+            amplitude: 0.9 + 0.25 * busy,
+            errorPulse: errorPulse
+        )
+    }
+
+    func run(services: AppServices) async {
+        if !loadedEnabled {
+            enabled = AppConfig.steeringEnabled(basePath: services.config.basePath)
+            loadedEnabled = true
+        }
+        while !Task.isCancelled {
+            await refresh(services: services)
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    func refresh(services: AppServices) async {
+        do {
+            let next = try await Self.fetchStatus(config: services.config)
+            apply(next)
+        } catch SteeringStatusError.notLoaded {
+            // The middleware is absent: the server is running stock oMLX.
+            status = nil
+            requestsPerMinute = 0
+            lastSample = nil
+            phase = .inactive(String(localized: "steering.phase.disabled",
+                                     defaultValue: "The server has not loaded steering. Turn it on above, then restart the server.",
+                                     comment: "Detector detail when the steering middleware is not installed"))
+        } catch {
+            status = nil
+            requestsPerMinute = 0
+            lastSample = nil
+            phase = .unreachable(error.omlxDescription)
+        }
+    }
+
+    func setEnabled(_ next: Bool, basePath: String) {
+        do {
+            try AppConfig.saveSteeringEnabled(next, basePath: basePath)
+            enabled = next
+            restartRequired = true
+            lastError = nil
+        } catch {
+            // The binding reads `enabled`, so a failed write snaps the switch back.
+            lastError = error.omlxDescription
+        }
+    }
+
+    func restartServer(services: AppServices) async {
+        do {
+            try await services.restartServer()
+        } catch {
+            lastError = error.omlxDescription
+            return
+        }
+        restartRequired = false
+        await refresh(services: services)
+    }
+
+    // MARK: - Internals
+
+    private func apply(_ next: SteeringStatusDTO) {
+        let now = Date()
+        if let last = lastSample {
+            let seconds = now.timeIntervalSince(last.time)
+            if seconds >= 0.5 {
+                let requests = max(0, next.requests - last.requests)
+                requestsPerMinute = Double(requests) / seconds * 60
+            }
+        }
+        lastSample = (now, next.requests)
+
+        let errors = next.recentErrors?.count ?? 0
+        if errors > lastErrorCount { pulseError() }
+        lastErrorCount = errors
+
+        status = next
+        phase = Self.phase(for: next)
+    }
+
+    private func pulseError() {
+        errorPulse = true
+        errorPulseTask?.cancel()
+        errorPulseTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            self?.errorPulse = false
+        }
+    }
+
+    private static func phase(for status: SteeringStatusDTO) -> SteeringPhase {
+        if let failed = status.failed, !failed.isEmpty {
+            let first = failed.sorted { $0.key < $1.key }[0]
+            return .inactive("\(first.key): \(first.value)")
+        }
+        if (status.patched ?? []).isEmpty {
+            return .inactive(String(localized: "steering.phase.no_modules",
+                                    defaultValue: "No modules patched yet. Load a model and restart the server.",
+                                    comment: "Detector detail when the steering hooks patched nothing"))
+        }
+        if status.readyAliases.isEmpty {
+            return .inactive(String(localized: "steering.phase.no_profiles",
+                                    defaultValue: "No profile is ready. Check the steering profiles folder.",
+                                    comment: "Detector detail when no steering profile is ready"))
+        }
+        return .ready
+    }
+
+    private static func fetchStatus(config: AppConfig) async throws -> SteeringStatusDTO {
+        guard let url = AppConfig.httpURL(
+            host: config.host, port: config.port, path: "/v1/omlx-steer/status"
+        ) else {
+            throw OMLXClientError.invalidURL
+        }
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let key = config.apiKey, !key.isEmpty {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw OMLXClientError.invalidResponse
+        }
+        // The route only exists while the middleware is installed.
+        if http.statusCode == 404 { throw SteeringStatusError.notLoaded }
+        guard 200..<300 ~= http.statusCode else {
+            throw OMLXClientError.http(status: http.statusCode, body: String(data: data, encoding: .utf8))
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(SteeringStatusDTO.self, from: data)
+    }
+}
+
+private enum SteeringStatusError: Error {
+    case notLoaded
+}
+
+#Preview("Steering ECG") {
+    VStack(spacing: 18) {
+        SteeringECG(phase: .ready)
+        SteeringECG(phase: .inactive("No profile is ready."))
+        SteeringECG(phase: .unreachable("Connection refused"))
+    }
+    .padding()
+    .frame(width: 620)
+    .omlxThemed()
+}

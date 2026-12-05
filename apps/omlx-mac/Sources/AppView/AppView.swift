@@ -197,6 +197,7 @@ struct AppView: View {
         case .accuracyBench:   AccuracyBenchScreen(vm: services.accuracyBench)
         case .contextBench:    ContextBenchScreen(vm: services.contextBench)
         case .security:     SecurityScreen()
+        case .steering:     SteeringScreen()
         case .about:        AboutScreen()
         }
     }
@@ -541,6 +542,7 @@ private struct SettingsSidebar: View {
                 SidebarRow(section: .network)
                 SidebarRow(section: .performance)
                 SidebarRow(section: .logs)
+                SidebarRow(section: .steering)
             } header: {
                 Text(String(localized: "sidebar.group.server",
                             defaultValue: "Server",

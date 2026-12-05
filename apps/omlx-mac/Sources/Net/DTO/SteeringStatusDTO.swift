@@ -1,0 +1,34 @@
+// Slice of `GET /v1/omlx-steer/status`, served by the steering middleware.
+// The route is not under /admin/api, so it is not part of OMLXClient's
+// surface; SteeringScreen fetches it directly.
+
+import Foundation
+
+struct SteeringStatusDTO: Decodable, Equatable, Sendable {
+    struct AliasInfo: Decodable, Equatable, Sendable {
+        let baseModel: String?
+        let ready: Bool?
+    }
+
+    struct LogEvent: Decodable, Equatable, Sendable {
+        let ts: String?
+        let event: String?
+        let detail: String?
+    }
+
+    let version: String?
+    let omlx: String?
+    let sweep: Bool?
+    let failed: [String: String]?
+    let patched: [String]?
+    let aliases: [String: AliasInfo]?
+    let stats: [String: Int]?
+    let logFile: String?
+    let recentErrors: [LogEvent]?
+
+    var requests: Int { stats?["requests"] ?? 0 }
+
+    var readyAliases: [String] {
+        (aliases ?? [:]).filter { $0.value.ready == true }.map(\.key).sorted()
+    }
+}
