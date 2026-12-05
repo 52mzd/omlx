@@ -2633,6 +2633,21 @@ def init_server(
     )
     logger.info(f"CORS origins: {cors_origins}")
 
+    # Activation steering: per-request behaviour variants over one loaded model.
+    # Fail-soft — a broken profile must not stop the server from serving stock.
+    if global_settings is not None and global_settings.steering.enabled:
+        try:
+            from .steering import install as _install_steering
+
+            _install_steering(
+                profiles_dir=global_settings.steering.profiles_dir,
+                sweep=global_settings.steering.sweep_enabled,
+                app=app,
+            )
+            logger.info("Activation steering: enabled")
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Activation steering failed to initialise: %s", exc, exc_info=True)
+
     # Initialize model settings manager
     base_path = (
         Path(global_settings.base_path) if global_settings else Path.home() / ".omlx"

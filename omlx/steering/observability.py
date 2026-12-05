@@ -1,0 +1,73 @@
+"""Structured event log and counters for omlx-steer.
+
+One JSON object per line in ``~/omlx-steer-data/logs/steer.jsonl``
+(``OMLX_STEER_LOG_DIR`` overrides the directory, ``OMLX_STEER_LOG=0`` turns
+writing off). The serving path never raises because of a log write.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+from collections import deque
+from datetime import datetime
+from pathlib import Path
+
+logger = logging.getLogger("omlx_steer")
+
+LOG_DIR = Path(os.environ.get("OMLX_STEER_LOG_DIR") or Path.home() / "omlx-steer-data" / "logs")
+LOG_FILE = LOG_DIR / "steer.jsonl"
+MAX_BYTES = 8 * 1024 * 1024
+RECENT_ERRORS = 20
+MAX_DETAIL = 300
+ENABLED = os.environ.get("OMLX_STEER_LOG", "1") != "0"
+
+_lock = threading.Lock()
+_stats = {"requests": 0, "errors": 0}
+_recent: deque = deque(maxlen=RECENT_ERRORS)
+
+
+def _clip(value: str) -> str:
+    return value if len(value) <= MAX_DETAIL else value[:MAX_DETAIL] + "..."
+
+
+def event(name: str, **fields) -> None:
+    """Append one record. A failed write is debug-logged, never raised."""
+    record = {
+        "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "event": name,
+        **fields,
+    }
+    if name == "error" and isinstance(record.get("detail"), str):
+        record["detail"] = _clip(record["detail"])
+    try:
+        line = json.dumps(record, ensure_ascii=False) + "\n"
+    except (TypeError, ValueError) as exc:
+        logger.debug("omlx-steer: log record not serialisable: %s", exc)
+        line = None
+    with _lock:
+        if name == "error":
+            _stats["errors"] += 1
+            _recent.append(record)
+        if line is None or not ENABLED:
+            return
+        try:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            if LOG_FILE.exists() and LOG_FILE.stat().st_size >= MAX_BYTES:
+                LOG_FILE.replace(LOG_FILE.with_suffix(".jsonl.1"))
+            with LOG_FILE.open("a", encoding="utf-8") as fh:
+                fh.write(line)
+        except OSError as exc:
+            logger.debug("omlx-steer: log write failed: %s", exc)
+
+
+def count(key: str, n: int = 1) -> None:
+    with _lock:
+        _stats[key] = _stats.get(key, 0) + n
+
+
+def snapshot() -> dict:
+    with _lock:
+        return {"log_file": LOG_FILE.name, "stats": dict(_stats), "recent_errors": list(_recent)}

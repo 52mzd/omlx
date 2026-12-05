@@ -1138,6 +1138,38 @@ def _describe_setting_changes(
 
 
 @dataclass
+class SteeringSettings:
+    """Per-request activation steering (directional ablation).
+
+    A profile projects per-layer directions out of the residual writers at
+    runtime, so one loaded checkpoint can serve several behaviour variants
+    chosen through the ``model`` field. Disabled by default: with it off the
+    server behaves exactly as stock.
+    """
+
+    enabled: bool = False
+    profiles_dir: str | None = None
+    sweep_enabled: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary."""
+        return {
+            "enabled": self.enabled,
+            "profiles_dir": self.profiles_dir,
+            "sweep_enabled": self.sweep_enabled,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "SteeringSettings":
+        """Build from a settings dictionary, ignoring unknown keys."""
+        return cls(
+            enabled=bool(data.get("enabled", False)),
+            profiles_dir=data.get("profiles_dir"),
+            sweep_enabled=bool(data.get("sweep_enabled", False)),
+        )
+
+
+@dataclass
 class GlobalSettings:
     """
     Global settings for oMLX.
@@ -1164,6 +1196,7 @@ class GlobalSettings:
     logging: LoggingSettings = field(default_factory=LoggingSettings)
     claude_code: ClaudeCodeSettings = field(default_factory=ClaudeCodeSettings)
     integrations: IntegrationSettings = field(default_factory=IntegrationSettings)
+    steering: SteeringSettings = field(default_factory=SteeringSettings)
     ui: UISettings = field(default_factory=UISettings)
     usage: UsageSettings = field(default_factory=UsageSettings)
     idle_timeout: ModelIdleTimeoutSettings = field(
@@ -1260,6 +1293,8 @@ class GlobalSettings:
                 self.claude_code = ClaudeCodeSettings.from_dict(data["claude_code"])
             if "integrations" in data:
                 self.integrations = IntegrationSettings.from_dict(data["integrations"])
+            if "steering" in data:
+                self.steering = SteeringSettings.from_dict(data["steering"])
             if "ui" in data:
                 self.ui = UISettings.from_dict(data["ui"])
             if "usage" in data:
@@ -1641,6 +1676,7 @@ class GlobalSettings:
             "logging": self.logging.to_dict(),
             "claude_code": self.claude_code.to_dict(),
             "integrations": self.integrations.to_dict(),
+            "steering": self.steering.to_dict(),
             "ui": self.ui.to_dict(),
             "usage": self.usage.to_dict(),
             "idle_timeout": self.idle_timeout.to_dict(),
@@ -2116,6 +2152,7 @@ class GlobalSettings:
             "logging": self.logging.to_dict(),
             "claude_code": self.claude_code.to_dict(),
             "integrations": self.integrations.to_dict(),
+            "steering": self.steering.to_dict(),
             "ui": self.ui.to_dict(),
             "usage": self.usage.to_dict(),
             "idle_timeout": self.idle_timeout.to_dict(),
