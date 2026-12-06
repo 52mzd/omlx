@@ -465,9 +465,10 @@ private struct SteeringECG: View {
     /// T wave grows with the work being done, and a busy trace carries a fine
     /// tremor. The shape here follows the load so the waveform reads as a
     /// measurement rather than a looping animation.
-    private func sample(_ p: Double) -> Double {
+    private func sample(_ p: Double, strength: Double) -> Double {
         let x = p < 0 ? p + 1 : p
-        let drift = load.beatJitter * 0.012 * (0.4 + load.intensity)
+        let strength = easedIntensity(at: Date().timeIntervalSinceReferenceDate)
+        let drift = load.beatJitter * 0.012 * (0.4 + strength)
         let loadFactor = min(max(load.tokenLoad, 0), 1)
 
         let P = bump(x, 0.16 + drift, 0.030) * 0.16
@@ -480,18 +481,40 @@ private struct SteeringECG: View {
     }
 
     /// Breathing: a slow wander of the whole baseline.
-    private func baselineDrift(at time: Double) -> Double {
-        let gain = 0.5 + load.intensity * 2.2
+    private func baselineDrift(at time: Double, strength: Double) -> Double {
+        let gain = 0.5 + strength * 2.2
         return (sin(time * 0.9) * 0.012 + sin(time * 0.37 + 1.1) * 0.008) * gain
     }
 
     /// Fine tremor while tokens stream, gone when idle.
-    private func tokenTremor(at time: Double) -> Double {
+    /// Smoothstep between the previous intensity and the current one.
+    private func easedIntensity(at time: TimeInterval) -> Double {
+        let span: Double = 1.1
+        let dt = time - load.intensityChangedAt
+        guard dt > 0, dt < span else { return load.intensity }
+        let k = dt / span
+        let eased = k * k * (3 - 2 * k)
+        return load.intensityFrom + (load.intensity - load.intensityFrom) * eased
+    }
+
+    /// How much of the error flash is left, fading over about two seconds.
+    private func errorDecay(at time: TimeInterval) -> Double {
+        let dt = time - load.errorAt
+        guard dt >= 0, dt < 2.2 else { return 0 }
+        return exp(-dt / 0.7)
+    }
+
+    /// Always present, the way a real electrode is never perfectly quiet.
+    private func sensorNoise(at time: Double) -> Double {
+        sin(time * 37.3) * 0.004 + sin(time * 61.7 + 2.1) * 0.003
+    }
+
+    private func tokenTremor(at time: Double, strength: Double) -> Double {
         let amount = min(max(load.tokenLoad, 0), 1)
         guard amount > 0.01 else { return 0 }
         // A working filter shakes harder than one that covers no layer: the
         // same traffic is amplified by how much of the model is actually steered.
-        let reach = min(max(load.intensity, 0), 1)
+        let reach = min(max(strength, 0), 1)
         let gain = 0.010 * (0.35 + 2.2 * reach)
         let high = sin(time * 91) * 0.55 + sin(time * 137 + 0.7) * 0.45
         let fast = sin(time * 233) * 0.25 * reach
@@ -511,9 +534,9 @@ private struct SteeringECG: View {
         }
     }
 
-    private var beatsOnScreen: Double {
-        phase == .ready ? 3.0 : 4.0
-    }
+    /// Two complexes across the width. Three made the paper scroll at nearly
+    /// two screens a second, which reads as flicker rather than a trace.
+    private var beatsOnScreen: Double { 2.0 }
 
     /// A failed connection breaks the trace instead of drawing a full complex.
     private var broken: Bool {
@@ -526,8 +549,9 @@ private struct SteeringECG: View {
     private func draw(_ context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
         drawGrid(&context, size: size)
 
+        let strength = easedIntensity(at: time)
         // The baseline wanders, so the mid line is time-dependent rather than fixed.
-        let midY = size.height * (0.52 + baselineDrift(at: time))
+        let midY = size.height * (0.52 + baselineDrift(at: time, strength: strength))
         let amplitude = size.height * 0.34 * load.amplitude
         let inset: CGFloat = 6
         let width = size.width - inset * 2
@@ -542,8 +566,9 @@ private struct SteeringECG: View {
         var x = inset
         while x <= inset + width {
             let u = Double((x - inset) / width)
-            var value = sample(scrollPhase(u, time: time))
-            value += tokenTremor(at: time * 3 + Double(u) * 17)
+            var value = sample(scrollPhase(u, time: time), strength: strength)
+            value += sensorNoise(at: time)
+            value += tokenTremor(at: time * 3 + Double(u) * 17, strength: strength)
 
             if broken && u > 0.62 && u < 0.70 {
                 value = 0
@@ -569,11 +594,14 @@ private struct SteeringECG: View {
 
         // A new server error flashes the trace red once; the steady state
         // keeps the state color.
-        if load.errorPulse {
-            var alarm = context
-            alarm.addFilter(.blur(radius: 3))
-            alarm.stroke(trace, with: .color(.red.opacity(0.85)), lineWidth: 2.5)
-            context.stroke(trace, with: .color(.red.opacity(0.6)), lineWidth: 1.5)
+        // The flash fades on its own over a couple of seconds instead of
+        // vanishing when a timer fires.
+        let alarm = errorDecay(at: time)
+        if alarm > 0.01 {
+            var glow = context
+            glow.addFilter(.blur(radius: 3))
+            glow.stroke(trace, with: .color(.red.opacity(0.85 * alarm)), lineWidth: 2.5)
+            context.stroke(trace, with: .color(.red.opacity(0.6 * alarm)), lineWidth: 1.5)
         }
 
         if let last = trace.currentPoint {
@@ -685,6 +713,12 @@ struct SteeringLoad: Equatable, Sendable {
     /// 0...1, how much of the profile actually lands on this model. Zero means
     /// the filter runs but changes nothing, and the trace stays calm.
     var intensity: Double = 0
+    /// Where the intensity came from and when, so a change eases in over roughly
+    /// a second instead of snapping between polls.
+    var intensityFrom: Double = 0
+    var intensityChangedAt: TimeInterval = 0
+    /// When the last server error arrived; the flash decays from there.
+    var errorAt: TimeInterval = 0
 }
 
 @MainActor
@@ -747,6 +781,12 @@ final class SteeringScreenVM {
     private(set) var forwardsPerSecond: Double = 0
     /// Changes once per poll so consecutive beats are never identical.
     private(set) var beatJitter: Double = 0
+    /// Previous intensity and when it last changed, for the easing.
+    private var intensityFrom: Double = 0
+    private var intensityChangedAt: TimeInterval = 0
+    /// Last value handed to the view, so a change knows what it came from.
+    private var currentIntensity: Double = 0
+    private var errorAt: TimeInterval = 0
     @ObservationIgnored private var lastErrorCount = 0
     @ObservationIgnored private var errorPulseTask: Task<Void, Never>?
     /// Profile names listed from `profilesDir`, keyed by that folder.
@@ -886,15 +926,19 @@ final class SteeringScreenVM {
         let streaming = min(1, max(0, tokensPerSecond / 40))
         // Violence follows whether the filter reaches any layer: 0 means it
         // runs but covers nothing, and the trace must not pretend otherwise.
-        let reach = min(1, max(0, layersPerForward / 32))
-        return SteeringLoad(
-            period: 1.6 - (1.6 - 0.45) * working,
-            amplitude: 0.75 + 0.55 * reach + 0.15 * streaming,
-            errorPulse: errorPulse,
-            tokenLoad: streaming,
-            beatJitter: beatJitter,
-            intensity: reach
-        )
+        let period = 2.4 - 1.5 * working
+        let amplitude = 0.75 + 0.55 * currentIntensity + 0.15 * streaming
+        var load = SteeringLoad()
+        load.period = period
+        load.amplitude = amplitude
+        load.errorPulse = errorPulse
+        load.tokenLoad = streaming
+        load.beatJitter = beatJitter
+        load.intensity = currentIntensity
+        load.intensityFrom = intensityFrom
+        load.intensityChangedAt = intensityChangedAt
+        load.errorAt = errorAt
+        return load
     }
 
     func run(services: AppServices) async {
@@ -1128,6 +1172,14 @@ final class SteeringScreenVM {
         lastSample = (now, next.requests, servedTokens, next.stats?["steered_forwards"] ?? 0)
         beatJitter = Double.random(in: -1...1)
 
+        // Ease the intensity: a jump between polls must not look like a glitch.
+        let reach = min(1, max(0, layersPerForward / 32))
+        if abs(reach - currentIntensity) > 0.04 {
+            intensityFrom = currentIntensity
+            intensityChangedAt = now.timeIntervalSinceReferenceDate
+        }
+        currentIntensity = reach
+
         let errors = next.stats?["errors"] ?? 0
         if errors > lastErrorCount { pulseError() }
         lastErrorCount = errors
@@ -1141,8 +1193,11 @@ final class SteeringScreenVM {
         aliasCache = nil
     }
 
+    /// Records when the error arrived; the trace fades it out on its own, so a
+    /// flash does not depend on a timer firing at the right moment.
     private func pulseError() {
         errorPulse = true
+        errorAt = Date().timeIntervalSinceReferenceDate
         errorPulseTask?.cancel()
         errorPulseTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
