@@ -480,9 +480,13 @@ enum SteeringECGShape {
         // Ratios chosen so the pattern takes about a thousand beats to repeat;
         // with small-integer ratios it repeated every ten and the screen looped.
         let drift = sin(beatPhase * 0.618) * 0.012 * (0.4 + strength)
-        let rScale = 1.0 + sin(beatPhase * 1.414 + 0.6) * 0.055
-        let widthScale = 1.0 + sin(beatPhase * 0.707 + 2.2) * 0.13
-        let tScale = 1.0 + sin(beatPhase * 1.732 + 1.4) * 0.20
+        // Large enough to see: at five percent the eye reads every complex as
+        // identical and the trace looks like a loop.
+        let rScale = 1.0 + sin(beatPhase * 1.414 + 0.6) * 0.18
+            + sin(beatPhase * 0.318 + 0.2) * 0.10
+        let widthScale = 1.0 + sin(beatPhase * 0.707 + 2.2) * 0.32
+        let tScale = 1.0 + sin(beatPhase * 1.732 + 1.4) * 0.42
+            + sin(beatPhase * 0.271 + 1.9) * 0.18
 
         let P = bump(x, 0.16 + drift, 0.030 * widthScale) * 0.16
         let Q = bump(x, 0.295 + drift, 0.007 * widthScale) * -0.14
