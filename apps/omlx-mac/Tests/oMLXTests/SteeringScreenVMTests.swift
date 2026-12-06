@@ -307,13 +307,21 @@ final class SteeringECGIntensityTests: XCTestCase {
     }
 
     func testTheSteadyStateMovesContinuously() {
-        let values = frames(target: 1.0, lastForwardAt: 100, start: 200)
+        // The window has to be live: with lastForwardAt far in the past the value
+        // sits on the floor, the step is zero, and the assertion passes for any
+        // implementation, including one that never decays.
+        let values = frames(
+            target: 1.0, lastForwardAt: 300, start: 300, count: 240
+        )
         XCTAssertLessThan(largestStep(values), 0.01, "the trace stepped between frames")
+        XCTAssertGreaterThan(values.max() ?? 0, 0.9, "the window was not live")
     }
 
     func testADecayMovesContinuously() {
         // Right after the two-second grace period, where the slope is steepest.
-        let values = frames(target: 1.0, lastForwardAt: 100, start: 102, count: 120)
+        // Four seconds: a two-second window can fall entirely inside one poll
+        // bucket and hide a stepping clock.
+        let values = frames(target: 1.0, lastForwardAt: 100, start: 102, count: 240)
         XCTAssertLessThan(largestStep(values), 0.01, "the decay stepped between frames")
     }
 
@@ -324,7 +332,7 @@ final class SteeringECGIntensityTests: XCTestCase {
         )
         XCTAssertEqual(first, 0.35, accuracy: 0.02, "the level snapped on the first frame")
 
-        let values = (0..<120).map { index in
+        let values = (0..<240).map { index in
             SteeringECGShape.intensity(
                 target: 1.0, from: 0.35, changedAt: 100,
                 at: 100 + Double(index) / 60, lastForwardAt: 100
