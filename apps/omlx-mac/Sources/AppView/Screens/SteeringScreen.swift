@@ -433,6 +433,7 @@ private struct SteeringECG: View {
         TimelineView(.animation(minimumInterval: frameInterval, paused: false)) { timeline in
             let now = timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
+                draw(&context, size: size, time: now)
             }
         }
         .frame(height: 160)
