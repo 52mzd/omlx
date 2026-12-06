@@ -467,7 +467,7 @@ private struct SteeringECG: View {
     /// measurement rather than a looping animation.
     private func sample(_ p: Double) -> Double {
         let x = p < 0 ? p + 1 : p
-        let drift = load.beatJitter * 0.012
+        let drift = load.beatJitter * 0.012 * (0.4 + load.intensity)
         let loadFactor = min(max(load.tokenLoad, 0), 1)
 
         let P = bump(x, 0.16 + drift, 0.030) * 0.16
@@ -481,15 +481,21 @@ private struct SteeringECG: View {
 
     /// Breathing: a slow wander of the whole baseline.
     private func baselineDrift(at time: Double) -> Double {
-        sin(time * 0.9) * 0.012 + sin(time * 0.37 + 1.1) * 0.008
+        let gain = 0.5 + load.intensity * 2.2
+        return (sin(time * 0.9) * 0.012 + sin(time * 0.37 + 1.1) * 0.008) * gain
     }
 
     /// Fine tremor while tokens stream, gone when idle.
     private func tokenTremor(at time: Double) -> Double {
         let amount = min(max(load.tokenLoad, 0), 1)
         guard amount > 0.01 else { return 0 }
+        // A working filter shakes harder than one that covers no layer: the
+        // same traffic is amplified by how much of the model is actually steered.
+        let reach = min(max(load.intensity, 0), 1)
+        let gain = 0.010 * (0.35 + 2.2 * reach)
         let high = sin(time * 91) * 0.55 + sin(time * 137 + 0.7) * 0.45
-        return high * 0.010 * amount
+        let fast = sin(time * 233) * 0.25 * reach
+        return (high + fast) * gain * amount
     }
 
     private func bump(_ x: Double, _ center: Double, _ width: Double) -> Double {
@@ -676,6 +682,9 @@ struct SteeringLoad: Equatable, Sendable {
     var tokenLoad: Double = 0
     /// Slight beat-to-beat irregularity, so no two complexes are identical.
     var beatJitter: Double = 0
+    /// 0...1, how much of the profile actually lands on this model. Zero means
+    /// the filter runs but changes nothing, and the trace stays calm.
+    var intensity: Double = 0
 }
 
 @MainActor
@@ -697,7 +706,7 @@ final class SteeringScreenVM {
     private(set) var errorPulse = false
     var lastError: String?
 
-    @ObservationIgnored private var lastSample: (time: Date, requests: Int, tokens: Int)?
+    @ObservationIgnored private var lastSample: (time: Date, requests: Int, tokens: Int, forwards: Int)?
     /// The window the counters describe; cleared on reset.
     var startedAt: Date? {
         guard let stamp = status?.startedAt, stamp > 0 else { return nil }
@@ -734,6 +743,8 @@ final class SteeringScreenVM {
 
     /// Tokens per second through the served alias, for the waveform.
     private(set) var tokensPerSecond: Double = 0
+    /// Projected forwards per second, which drives the heart rate.
+    private(set) var forwardsPerSecond: Double = 0
     /// Changes once per poll so consecutive beats are never identical.
     private(set) var beatJitter: Double = 0
     @ObservationIgnored private var lastErrorCount = 0
@@ -869,15 +880,20 @@ final class SteeringScreenVM {
     /// Idle (no requests) keeps a calm 1.6 s heartbeat; a busy server (60
     /// requests per minute) beats every 0.45 s.
     var load: SteeringLoad {
-        let busy = min(1, max(0, requestsPerMinute / 60))
-        // 40 tokens/s reads as fully busy; below that the tremor fades out.
+        // Heart rate follows the projection work: forwards per second.
+        let working = min(1, max(0, forwardsPerSecond / 40))
+        // Tremor follows tokens.
         let streaming = min(1, max(0, tokensPerSecond / 40))
+        // Violence follows whether the filter reaches any layer: 0 means it
+        // runs but covers nothing, and the trace must not pretend otherwise.
+        let reach = min(1, max(0, layersPerForward / 32))
         return SteeringLoad(
-            period: 1.6 - (1.6 - 0.45) * busy,
-            amplitude: 0.9 + 0.25 * busy,
+            period: 1.6 - (1.6 - 0.45) * working,
+            amplitude: 0.75 + 0.55 * reach + 0.15 * streaming,
             errorPulse: errorPulse,
             tokenLoad: streaming,
-            beatJitter: beatJitter
+            beatJitter: beatJitter,
+            intensity: reach
         )
     }
 
@@ -907,6 +923,7 @@ final class SteeringScreenVM {
             requestsPerMinute = 0
             lastSample = nil
             tokensPerSecond = 0
+            forwardsPerSecond = 0
             lastErrorCount = 0
             phase = .inactive(String(localized: "steering.phase.disabled",
                                      defaultValue: "The server has not loaded steering. Turn it on above, then restart the server.",
@@ -916,6 +933,7 @@ final class SteeringScreenVM {
             requestsPerMinute = 0
             lastSample = nil
             tokensPerSecond = 0
+            forwardsPerSecond = 0
             lastErrorCount = 0
             phase = .unreachable(error.omlxDescription)
         }
@@ -1104,9 +1122,10 @@ final class SteeringScreenVM {
                 let requests = max(0, next.requests - last.requests)
                 requestsPerMinute = Double(requests) / seconds * 60
                 tokensPerSecond = Double(max(0, servedTokens - last.tokens)) / seconds
+                forwardsPerSecond = Double(max(0, (next.stats?["steered_forwards"] ?? 0) - last.forwards)) / seconds
             }
         }
-        lastSample = (now, next.requests, servedTokens)
+        lastSample = (now, next.requests, servedTokens, next.stats?["steered_forwards"] ?? 0)
         beatJitter = Double.random(in: -1...1)
 
         let errors = next.stats?["errors"] ?? 0
