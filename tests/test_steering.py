@@ -3,11 +3,14 @@
 
 import asyncio
 import importlib
+import json
 from pathlib import Path
 
 import pytest
 
-from omlx.steering import rows
+from omlx.steering import State, rows
+from omlx.steering.middleware import SteerMiddleware
+from omlx.steering.profiles import ProfileError, ProfileStore
 
 
 class _FakeApp:
@@ -121,3 +124,233 @@ def test_status_reason_names_the_folder_when_no_profiles_exist(tmp_path):
 
     assert str(tmp_path) in reason
     assert "model code" not in reason
+
+
+class _Downstream:
+    """The app behind the steering middleware: records what reached it."""
+
+    def __init__(self, body: bytes = b"{}"):
+        self.body = body
+        self.calls = []
+
+    async def __call__(self, scope, receive, send):
+        message = await receive()
+        self.calls.append((scope, message))
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-type", b"application/json")],
+            }
+        )
+        await send({"type": "http.response.body", "body": self.body})
+
+
+def _http(path, method="POST"):
+    return {"type": "http", "path": path, "method": method, "headers": [], "query_string": b""}
+
+
+def _drive(middleware, scope, body=b""):
+    incoming = [{"type": "http.request", "body": body, "more_body": False}]
+    outgoing = []
+
+    async def receive():
+        return incoming.pop(0)
+
+    async def send(message):
+        outgoing.append(message)
+
+    asyncio.run(middleware(scope, receive, send))
+    return outgoing
+
+
+@pytest.fixture
+def profiles(tmp_path, monkeypatch):
+    """A profile folder, with the event log kept out of $HOME."""
+    observability = importlib.import_module("omlx.steering.observability")
+    monkeypatch.setattr(observability, "LOG_DIR", tmp_path / "logs")
+    monkeypatch.setattr(observability, "LOG_FILE", tmp_path / "logs" / "steer.jsonl")
+    root = tmp_path / "profiles"
+    root.mkdir()
+    return root
+
+
+@pytest.fixture
+def steering(profiles):
+    """Build a middleware over a fresh profile folder."""
+
+    def build(aliases: dict[str, dict], *, answer: bytes = b"{}"):
+        for name, raw in aliases.items():
+            (profiles / f"{name}.json").write_text(json.dumps(raw))
+        state = State(ProfileStore(profiles))
+        app = _Downstream(answer)
+        return state, app, SteerMiddleware(app, state=state)
+
+    return build
+
+
+def test_alias_request_forwards_the_base_model_and_tags_the_response(steering):
+    state, downstream, middleware = steering(
+        {"tiny-ecg": {"base_model": "tiny", "model_type": "tiny"}}
+    )
+    state.required["tiny"] = set()
+
+    outgoing = _drive(
+        middleware,
+        _http("/v1/chat/completions"),
+        json.dumps({"model": "tiny-ecg", "messages": []}).encode(),
+    )
+
+    _, request = downstream.calls[0]
+    assert json.loads(request["body"])["model"] == "tiny"
+    headers = dict(outgoing[0]["headers"])
+    assert headers[b"x-omlx-ecg"].decode().startswith("tiny-ecg@")
+
+
+def test_stock_request_passes_through_untagged(steering):
+    state, downstream, middleware = steering(
+        {"tiny-ecg": {"base_model": "tiny", "model_type": "tiny"}}
+    )
+    state.required["tiny"] = set()
+
+    outgoing = _drive(
+        middleware,
+        _http("/v1/chat/completions"),
+        json.dumps({"model": "tiny", "messages": []}).encode(),
+    )
+
+    assert outgoing[0]["status"] == 200
+    assert all(key != b"x-omlx-ecg" for key, _ in outgoing[0]["headers"])
+    _, request = downstream.calls[0]
+    assert json.loads(request["body"])["model"] == "tiny"
+
+
+def test_alias_whose_adapter_is_not_ready_answers_503(steering):
+    state, downstream, middleware = steering(
+        {"tiny-ecg": {"base_model": "tiny", "model_type": "tiny"}}
+    )
+    state.required["tiny"] = {"omlx.scheduler"}
+
+    outgoing = _drive(
+        middleware,
+        _http("/v1/chat/completions"),
+        json.dumps({"model": "tiny-ecg", "messages": []}).encode(),
+    )
+
+    assert outgoing[0]["status"] == 503
+    assert json.loads(outgoing[-1]["body"])["error"]["type"] == "omlx_steer"
+    assert downstream.calls == []
+
+
+def test_sweep_override_that_the_profile_forbids_answers_400(steering):
+    state, _, middleware = steering(
+        {"tiny-ecg": {"base_model": "tiny", "model_type": "tiny"}}
+    )
+    state.required["tiny"] = set()
+
+    outgoing = _drive(
+        middleware,
+        _http("/v1/chat/completions"),
+        json.dumps({"model": "tiny-ecg", "omlx_steer": {"alpha": 2}}).encode(),
+    )
+
+    assert outgoing[0]["status"] == 400
+    assert "profile error" in json.loads(outgoing[-1]["body"])["error"]["message"]
+
+
+def test_models_appends_the_alias_after_its_base_model(steering):
+    state, _, middleware = steering(
+        {"tiny-ecg": {"base_model": "tiny", "model_type": "tiny"}},
+        answer=json.dumps({"data": [{"id": "tiny"}]}).encode(),
+    )
+    state.required["tiny"] = set()
+
+    outgoing = _drive(middleware, _http("/v1/models", "GET"))
+
+    listed = json.loads(outgoing[-1]["body"])["data"]
+    assert [entry["id"] for entry in listed] == ["tiny", "tiny-ecg"]
+
+
+def test_base_for_prefers_the_saved_override(profiles):
+    state = State(ProfileStore(profiles))
+    raw = {"base_model": "from-profile"}
+    assert state.base_for(raw) == "from-profile"
+
+    state.base_model_override = "from-settings"
+    assert state.base_for(raw) == "from-settings"
+
+
+def test_resolve_pins_the_same_sha_for_the_same_profile_file(profiles):
+    (profiles / "tiny.json").write_text(json.dumps({"base_model": "tiny"}))
+
+    first = ProfileStore(profiles).resolve("tiny")
+    second = ProfileStore(profiles).resolve("tiny")
+
+    assert first.sha == second.sha
+    assert first.salt == f"omlx-steer:{first.sha}"
+
+
+def test_profile_alias_must_match_its_file_name(profiles):
+    (profiles / "tiny.json").write_text(
+        json.dumps({"alias": "other", "base_model": "tiny"})
+    )
+
+    assert ProfileStore(profiles).aliases() == {}
+
+
+def test_profile_alias_rejects_a_reserved_character(profiles):
+    (profiles / "tiny.json").write_text(
+        json.dumps({"alias": "tiny:name", "base_model": "tiny"})
+    )
+
+    assert ProfileStore(profiles).aliases() == {}
+
+
+def test_directions_must_live_under_the_profiles_folder(profiles):
+    (profiles.parent / "x.npz").write_bytes(b"not an npz")
+    (profiles / "tiny.json").write_text(
+        json.dumps({"base_model": "tiny", "directions": "../x.npz"})
+    )
+
+    with pytest.raises(ProfileError):
+        ProfileStore(profiles).resolve("tiny")
+
+
+def test_saved_base_model_is_read_back_by_the_settings_response(tmp_path, monkeypatch):
+    admin_routes = importlib.import_module("omlx.admin.routes")
+    settings_mod = importlib.import_module("omlx.settings")
+    settings = settings_mod.GlobalSettings(base_path=tmp_path)
+    monkeypatch.setattr(admin_routes, "_get_global_settings", lambda: settings)
+
+    async def _save(current):
+        current.save()
+
+    monkeypatch.setattr(admin_routes, "_save_global_settings_async", _save)
+
+    request = admin_routes.GlobalSettingsRequest(
+        steering=admin_routes.SteeringSettingsRequest(base_model="tiny")
+    )
+    asyncio.run(admin_routes.update_global_settings(request, is_admin=True))
+
+    response = admin_routes._global_settings_response(settings)
+    assert response["steering"]["base_model"] == "tiny"
+
+
+def test_clearing_the_base_model_returns_to_the_profiles_own_value(tmp_path, monkeypatch):
+    admin_routes = importlib.import_module("omlx.admin.routes")
+    settings_mod = importlib.import_module("omlx.settings")
+    settings = settings_mod.GlobalSettings(base_path=tmp_path)
+    settings.steering.base_model = "tiny"
+    monkeypatch.setattr(admin_routes, "_get_global_settings", lambda: settings)
+
+    async def _save(current):
+        current.save()
+
+    monkeypatch.setattr(admin_routes, "_save_global_settings_async", _save)
+
+    request = admin_routes.GlobalSettingsRequest(
+        steering=admin_routes.SteeringSettingsRequest(base_model="")
+    )
+    asyncio.run(admin_routes.update_global_settings(request, is_admin=True))
+
+    assert settings.steering.base_model is None

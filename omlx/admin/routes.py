@@ -5339,6 +5339,7 @@ def _global_settings_response(global_settings):
         "steering": {
             "enabled": global_settings.steering.enabled,
             "profiles_dir": global_settings.steering.profiles_dir,
+            "base_model": global_settings.steering.base_model,
             "sweep_enabled": global_settings.steering.sweep_enabled,
         },
         "external_engines": {

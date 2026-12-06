@@ -96,9 +96,28 @@ private struct SteeringBaseModelSection: View {
     @Environment(AppServices.self) private var services
     @Environment(\.omlxTheme) private var theme
     @State private var draftAlias = ""
-    @State private var editingAlias = false
-    @State private var shownAlias = ""
-    private static let defaultAlias = "DeepSeek-V4.1-Flash-EGC"
+    @State private var editingTarget: String?
+    @State private var selectedAlias: String?
+
+    /// The profile the alias row edits. With several profiles the menu picks
+    /// one; a name that left the disk falls back to the first.
+    private var targetAlias: String? {
+        let names = vm.diskAliases
+        if let selectedAlias, names.contains(selectedAlias) { return selectedAlias }
+        return names.first
+    }
+
+    /// The row says which model is really used while no override is saved.
+    private var baseModelHint: String {
+        let hint = String(localized: "steering.base_model.hint",
+                          defaultValue: "Overrides the base model written in the profile.",
+                          comment: "Sublabel for the alias target picker")
+        guard vm.savedBaseModel == nil, let model = vm.displayBaseModel else { return hint }
+        let template = String(localized: "steering.base_model.following",
+                              defaultValue: "Follows the profile: %@",
+                              comment: "Alias target sublabel when no override is saved; placeholder is the model the profile names")
+        return template.replacingOccurrences(of: "%@", with: model)
+    }
 
     var body: some View {
         SectionHeader(
@@ -115,18 +134,20 @@ private struct SteeringBaseModelSection: View {
                 label: String(localized: "steering.base_model.label",
                               defaultValue: "Alias Target",
                               comment: "Row label for the alias target picker"),
-                sublabel: String(localized: "steering.base_model.hint",
-                                 defaultValue: "Overrides the base model written in the profile.",
-                                 comment: "Sublabel for the alias target picker"),
+                sublabel: baseModelHint,
                 isLast: true
             ) {
                 Picker("", selection: Binding(
-                    get: { vm.effectiveBaseModel ?? "" },
+                    get: { vm.savedBaseModel ?? "" },
                     set: { next in
                         Task { await vm.setBaseModel(next.isEmpty ? nil : next, client: services.client) }
                     }
                 )) {
-                    ForEach(vm.baseModelOptions, id: \.self) { id in
+                    Text(String(localized: "steering.base_model.follow",
+                                defaultValue: "Follow profile",
+                                comment: "Alias target option that clears the saved model so the profile's own is used"))
+                        .tag("")
+                    ForEach(vm.baseModelChoices, id: \.self) { id in
                         Text(vm.label(for: id)).tag(id)
                     }
                 }
@@ -144,43 +165,66 @@ private struct SteeringBaseModelSection: View {
                 isLast: true
             ) {
                 HStack(spacing: 8) {
-                    if editingAlias {
+                    if let target = editingTarget {
                         TextField("", text: $draftAlias)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 220)
                         Button(String(localized: "steering.alias.save",
                                       defaultValue: "Save",
                                       comment: "Button that commits the new alias")) {
-                            do {
-                                try vm.renameAlias(shownAlias, to: draftAlias)
-                                shownAlias = draftAlias.trimmingCharacters(in: .whitespacesAndNewlines)
-                                editingAlias = false
-                            } catch {
-                                vm.lastError = error.localizedDescription
-                            }
+                            save(target)
                         }
                         .buttonStyle(.omlx(.normal, size: .small))
                     } else {
-                        Text(shownAlias)
-                            .foregroundStyle(theme.textSecondary)
-                            .frame(width: 220, alignment: .leading)
+                        aliasName
                         Button(String(localized: "steering.alias.edit",
                                       defaultValue: "Edit",
                                       comment: "Button that unlocks the alias field")) {
-                            draftAlias = shownAlias
-                            editingAlias = true
+                            guard let target = targetAlias else { return }
+                            selectedAlias = target
+                            draftAlias = target
+                            editingTarget = target
                         }
                         .buttonStyle(.omlx(.normal, size: .small))
+                        .disabled(targetAlias == nil)
                     }
                 }
-                .onAppear {
-                    let current = vm.status?.readyAliases.first ?? ""
-                    shownAlias = current.isEmpty ? Self.defaultAlias : current
-                }
-                .onChange(of: vm.status?.readyAliases.first) { _, next in
-                    if !editingAlias, let next, !next.isEmpty { shownAlias = next }
-                }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var aliasName: some View {
+        if let target = targetAlias {
+            if vm.diskAliases.count > 1 {
+                Menu(target) {
+                    ForEach(vm.diskAliases, id: \.self) { name in
+                        Button(name) { selectedAlias = name }
+                    }
+                }
+                .foregroundStyle(theme.textSecondary)
+                .frame(width: 220, alignment: .leading)
+            } else {
+                Text(target)
+                    .foregroundStyle(theme.textSecondary)
+                    .frame(width: 220, alignment: .leading)
+            }
+        } else {
+            Text(String(localized: "steering.alias.none",
+                        defaultValue: "No profiles",
+                        comment: "Alias value when the profiles folder holds no profile"))
+                .foregroundStyle(theme.textSecondary)
+                .frame(width: 220, alignment: .leading)
+        }
+    }
+
+    private func save(_ target: String) {
+        do {
+            try vm.renameAlias(target, to: draftAlias)
+            selectedAlias = draftAlias
+            editingTarget = nil
+        } catch {
+            vm.lastError = error.localizedDescription
         }
     }
 }
@@ -555,7 +599,9 @@ struct SteeringLoad: Equatable, Sendable {
 @Observable
 final class SteeringScreenVM {
     private(set) var enabled = false
-    private(set) var baseModel: String?
+    /// The target the server has saved; nil means the alias follows the
+    /// profile's own `base_model`.
+    private(set) var savedBaseModel: String?
     private(set) var modelOptions: [String] = []
     private(set) var restartRequired = false
     private(set) var phase: SteeringPhase = .inactive(
@@ -579,10 +625,27 @@ final class SteeringScreenVM {
         // and the status payload catches profiles the folder listing missed.
         let onDisk = profileAliases()
         let reported = Set((status?.aliases ?? [:]).keys)
-        let excluded = onDisk.union(reported)
-        return modelOptions
-            .filter { !excluded.contains($0) }
+        return Self.baseModelOptions(models: modelOptions, aliases: onDisk.union(reported))
+    }
+
+    static func baseModelOptions(models: [String], aliases: Set<String>) -> [String] {
+        models
+            .filter { !aliases.contains($0) }
             .sorted { rank($0) < rank($1) }
+    }
+
+    /// Picker rows: the choices above, plus the saved target when the server
+    /// no longer lists that model. The saved value must stay visible.
+    var baseModelChoices: [String] {
+        var ids = baseModelOptions
+        if let saved = savedBaseModel, !ids.contains(saved) { ids.insert(saved, at: 0) }
+        return ids
+    }
+
+    /// Every alias a profile file defines, ready or not. The alias row edits a
+    /// file rather than a loaded model, so the names exist before a model does.
+    var diskAliases: [String] {
+        profileAliases().sorted()
     }
 
     private func profileAliases() -> Set<String> {
@@ -596,7 +659,7 @@ final class SteeringScreenVM {
     /// Lower is better: an original DeepSeek checkpoint, then a weakened one,
     /// then anything else. Abliterated checkpoints answer nearly the same with
     /// and without steering, so they are the wrong default.
-    private func rank(_ id: String) -> Int {
+    static func rank(_ id: String) -> Int {
         let isDeepseek = id.localizedCaseInsensitiveContains("deepseek")
         let weakened = ["abliterated", "uncensored", "obliterated"]
             .contains { id.lowercased().contains($0) }
@@ -612,12 +675,14 @@ final class SteeringScreenVM {
     }
 
     var recommendedBaseModel: String? {
-        baseModelOptions.min { rank($0) < rank($1) }
+        baseModelOptions.min { Self.rank($0) < Self.rank($1) }
     }
 
-    /// What the server should target: the saved choice, else the recommendation.
-    var effectiveBaseModel: String? {
-        baseModel ?? recommendedBaseModel
+    /// What the alias resolves to right now: the saved target, else the
+    /// recommendation. The picker binds `savedBaseModel` alone, so the
+    /// "follow the profile" row stays selectable.
+    var displayBaseModel: String? {
+        savedBaseModel ?? recommendedBaseModel
     }
 
     var requests: Int { status?.stats?["requests"] ?? 0 }
@@ -684,50 +749,86 @@ final class SteeringScreenVM {
     /// Rename a profile's alias. The file name and the `alias` field must agree,
     /// so both change together; the server picks it up on the next start.
     func renameAlias(_ old: String, to new: String) throws {
-        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !name.contains("/"), !name.contains(":") else {
-            throw AliasError.invalid
-        }
-        guard name != old else { return }
-        let source = profilesDir.appending(path: "\(old).json")
-        let target = profilesDir.appending(path: "\(name).json")
-        guard !FileManager.default.fileExists(atPath: target.path) else {
-            throw AliasError.exists
-        }
-        var object = try JSONSerialization.jsonObject(with: Data(contentsOf: source)) as? [String: Any] ?? [:]
-        object["alias"] = name
-        let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: target)
-        // Leaving the old file behind would expose two aliases for one profile.
-        try FileManager.default.removeItem(at: source)
+        try Self.renameProfile(in: profilesDir, from: old, to: new)
         restartRequired = true
         lastError = nil
     }
 
-    enum AliasError: LocalizedError {
+    /// Move a profile to a new alias: write a sibling temp file, move it into
+    /// place, then drop the old one. A failed step removes what it wrote, so a
+    /// half-done rename never leaves two profiles or a truncated one.
+    static func renameProfile(in dir: URL, from old: String, to new: String) throws {
+        guard new != old else { return }
+        guard isValidAlias(new) else { throw AliasError.invalid }
+        let source = dir.appending(path: "\(old).json")
+        let target = dir.appending(path: "\(new).json")
+        guard FileManager.default.fileExists(atPath: source.path) else { throw AliasError.notFound }
+        guard !FileManager.default.fileExists(atPath: target.path) else { throw AliasError.exists }
+        guard let parsed = try? JSONSerialization.jsonObject(with: Data(contentsOf: source)) else {
+            throw AliasError.corrupt
+        }
+        guard var object = parsed as? [String: Any] else { throw AliasError.corrupt }
+        object["alias"] = new
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+        let temporary = dir.appending(path: ".alias-rename.tmp")
+        do {
+            try data.write(to: temporary, options: .atomic)
+            try FileManager.default.moveItem(at: temporary, to: target)
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            throw error
+        }
+        do {
+            try FileManager.default.removeItem(at: source)
+        } catch {
+            try? FileManager.default.removeItem(at: target)
+            throw error
+        }
+    }
+
+    /// A profile file name is also the model id clients send, so it accepts
+    /// nothing the middleware could not route.
+    private static func isValidAlias(_ name: String) -> Bool {
+        !name.isEmpty
+            && !name.hasPrefix(".")
+            && name == name.trimmingCharacters(in: .whitespacesAndNewlines)
+            && !name.contains("/")
+            && !name.contains(":")
+    }
+
+    enum AliasError: LocalizedError, Equatable {
         case invalid
         case exists
+        case notFound
+        case corrupt
 
         var errorDescription: String? {
             switch self {
             case .invalid: return String(localized: "steering.alias.invalid",
-                                        defaultValue: "Alias cannot be empty or contain / or :.",
+                                        defaultValue: "Alias cannot be empty, start with '.', contain / or :, or have leading or trailing spaces.",
                                         comment: "Alias rename validation")
             case .exists: return String(localized: "steering.alias.exists",
                                        defaultValue: "A profile with that name already exists.",
                                        comment: "Alias rename conflict")
+            case .notFound: return String(localized: "steering.alias.not_found",
+                                         defaultValue: "The profile file no longer exists.",
+                                         comment: "Alias rename source missing")
+            case .corrupt: return String(localized: "steering.alias.corrupt",
+                                        defaultValue: "The profile is not a JSON object.",
+                                        comment: "Alias rename source is not a JSON object")
             }
         }
     }
 
     func setBaseModel(_ next: String?, client: OMLXClient) async {
         do {
+            // The server reads an empty string as "no override".
             _ = try await client.updateGlobalSettings(
                 GlobalSettingsPatch(
-                    steering: GlobalSettingsDTO.SteeringSettings(baseModel: next)
+                    steering: GlobalSettingsDTO.SteeringSettings(baseModel: next ?? "")
                 )
             )
-            baseModel = next
+            savedBaseModel = next
             restartRequired = true
             lastError = nil
         } catch {
@@ -795,7 +896,7 @@ final class SteeringScreenVM {
         do {
             let settings = try await services.client.getGlobalSettings()
             enabled = settings.steering?.enabled ?? false
-            baseModel = settings.steering?.baseModel
+            savedBaseModel = settings.steering?.baseModel
             if let dir = settings.steering?.profilesDir, !dir.isEmpty {
                 profilesDir = URL(fileURLWithPath: (dir as NSString).expandingTildeInPath)
             }

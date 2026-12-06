@@ -32,6 +32,18 @@ class ProfileError(ValueError):
     pass
 
 
+def _check_alias(alias) -> None:
+    """Reject an alias the middleware could not route."""
+    if (
+        not isinstance(alias, str)
+        or not alias
+        or alias.startswith(".")
+        or alias != alias.strip()
+        or any(ch in alias for ch in "/:")
+    ):
+        raise ProfileError(f"invalid alias {alias!r}")
+
+
 @dataclass(frozen=True)
 class EffectiveProfile:
     """Immutable, request-pinned steering configuration."""
@@ -149,6 +161,7 @@ class ProfileStore:
                 return hit[1]
         raw = json.loads(path.read_text())
         raw.setdefault("alias", path.stem)
+        _check_alias(raw["alias"])
         if raw["alias"] != path.stem:
             raise ProfileError("alias must equal the file name")
         with self._lock:
