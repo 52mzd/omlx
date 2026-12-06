@@ -581,10 +581,25 @@ final class SteeringScreenVM {
         let reported = Set((status?.aliases ?? [:]).keys)
         let excluded = onDisk.union(reported)
         let kept = modelOptions.filter { !excluded.contains($0) }
-        NSLog("OMLXECG: models=%d disk=%@ status=%@ kept=%@",
-              modelOptions.count, onDisk.sorted().description,
-              reported.sorted().description, kept.description)
+        trace("models=\(modelOptions.count) disk=\(onDisk.sorted()) status=\(reported.sorted()) kept=\(kept)")
         return kept.sorted { rank($0) < rank($1) }
+    }
+
+    /// Plain-text trace next to the profiles, so the state can be inspected
+    /// without a logging pipeline.
+    private func trace(_ message: String) {
+        let dir = profilesDir.deletingLastPathComponent().appending(path: "logs")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appending(path: "ui.log")
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
+        }
     }
 
     private func profileAliases() -> Set<String> {
@@ -702,9 +717,7 @@ final class SteeringScreenVM {
         try data.write(to: target)
         // Leaving the old file behind would expose two aliases for one profile.
         try FileManager.default.removeItem(at: source)
-        NSLog("OMLXECG: renamed %@ -> %@ in %@; files=%@",
-              old, name, profilesDir.path,
-              ((try? FileManager.default.contentsOfDirectory(atPath: profilesDir.path)) ?? []).sorted().description)
+        trace("renamed \(old) -> \(name) in \(profilesDir.path); files=\((try? FileManager.default.contentsOfDirectory(atPath: profilesDir.path)) ?? [])")
         restartRequired = true
         lastError = nil
     }
