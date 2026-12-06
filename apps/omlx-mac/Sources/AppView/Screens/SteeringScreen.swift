@@ -663,9 +663,10 @@ final class SteeringScreenVM {
 
     func run(services: AppServices) async {
         await loadEnabled(services: services)
-        await loadModels(config: services.config)
         while !Task.isCancelled {
             await refresh(services: services)
+            // The server may start after the page; keep the list current.
+            await loadModels(config: services.config)
             try? await Task.sleep(for: .seconds(2))
         }
     }
@@ -693,8 +694,7 @@ final class SteeringScreenVM {
     }
 
     /// Where the profile files live, resolved the way the server does.
-    private(set) var profilesDir: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appending(path: "omlx-ecg-data/profiles")
+    private(set) var profilesDir: URL = SteeringScreenVM.resolveProfilesDir()
 
     private(set) var aliasToRename: String?
 
@@ -783,11 +783,14 @@ final class SteeringScreenVM {
 
     /// The server reports the saved switch; the file is only the fallback for
     /// a stopped server, where there is no settings endpoint to ask.
-    private static func legacyProfilesDir() -> URL? {
-        let old = FileManager.default.homeDirectoryForCurrentUser.appending(path: "omlx-steer-data/profiles")
-        if FileManager.default.fileExists(atPath: old.path) { return old }
-        let current = FileManager.default.homeDirectoryForCurrentUser.appending(path: "omlx-ecg-data/profiles")
-        return FileManager.default.fileExists(atPath: current.path) ? current : nil
+    /// The folder that actually holds profiles, whether or not a server answers.
+    static func resolveProfilesDir() -> URL {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        for name in ["omlx-ecg-data", "omlx-steer-data"] {
+            let candidate = home.appending(path: "\(name)/profiles")
+            if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+        }
+        return home.appending(path: "omlx-ecg-data/profiles")
     }
 
     /// Base model ids the server currently offers, for the alias target picker.
@@ -813,8 +816,6 @@ final class SteeringScreenVM {
             baseModel = settings.steering?.baseModel
             if let dir = settings.steering?.profilesDir, !dir.isEmpty {
                 profilesDir = URL(fileURLWithPath: (dir as NSString).expandingTildeInPath)
-            } else if let legacy = Self.legacyProfilesDir() {
-                profilesDir = legacy
             }
         } catch {
             do {
