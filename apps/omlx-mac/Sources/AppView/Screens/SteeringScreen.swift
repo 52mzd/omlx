@@ -147,15 +147,12 @@ private struct SteeringBaseModelSection: View {
                 isLast: true
             ) {
                 Picker("", selection: Binding(
-                    get: { vm.savedBaseModel ?? "" },
+                    get: { vm.savedBaseModel ?? vm.baseModelChoices.first ?? "" },
                     set: { next in
-                        Task { await vm.setBaseModel(next.isEmpty ? nil : next, client: services.client) }
+                        guard !next.isEmpty else { return }
+                        Task { await vm.setBaseModel(next, client: services.client) }
                     }
                 )) {
-                    Text(String(localized: "steering.base_model.follow",
-                                defaultValue: "Follow profile",
-                                comment: "Alias target option that clears the saved model so the profile's own is used"))
-                        .tag("")
                     ForEach(vm.baseModelChoices, id: \.self) { id in
                         Text(vm.label(for: id)).tag(id)
                     }
@@ -431,22 +428,11 @@ private struct SteeringECG: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.omlxTheme) private var theme
-    /// Phase accumulated over time. Integrating the advance keeps the trace
-    /// moving when the heart period changes; `time / period` jumps the moment
-    /// the period does.
-    @State private var scrollAccum: Double = 0
-    @State private var lastTick: TimeInterval = 0
 
     var body: some View {
         TimelineView(.animation(minimumInterval: frameInterval, paused: !animates)) { timeline in
             let now = timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
-            }
-            .onChange(of: timeline.date) { _, date in
-                let tick = date.timeIntervalSinceReferenceDate
-                guard !reduceMotion, lastTick > 0 else { lastTick = tick; return }
-                scrollAccum += min(0.1, tick - lastTick) / max(0.2, load.period)
-                lastTick = tick
             }
         }
         .frame(height: 160)
@@ -557,7 +543,7 @@ private struct SteeringECG: View {
 
     // MARK: Drawing
 
-    private func draw(_ context: inout GraphicsContext, size: CGSize, time: TimeInterval, scroll: Double) {
+    private func draw(_ context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
         drawGrid(&context, size: size)
 
         let strength = easedIntensity(at: time)
@@ -580,7 +566,7 @@ private struct SteeringECG: View {
         var x = inset
         while x <= inset + width {
             let u = Double((x - inset) / width)
-            var value = sample(scrollPhase(u, scroll: scroll), strength: strength, jitter: jitter)
+            var value = sample(scrollPhase(u, time: time), strength: strength, jitter: jitter)
             value += sensorNoise(at: time)
             value += tokenTremor(at: time * 3 + Double(u) * 17, strength: strength)
 
@@ -638,8 +624,10 @@ private struct SteeringECG: View {
         }
     }
 
-    private func scrollPhase(_ u: Double, scroll: Double) -> Double {
-        let raw = scroll - u * beatsOnScreen
+    private func scrollPhase(_ u: Double, time: TimeInterval) -> Double {
+        // The period is constant, so this advances at a steady rate with no
+        // step when the load changes; the load shows in amplitude and tremor.
+        let raw = time / load.period - u * beatsOnScreen
         return raw - floor(raw)
     }
 
@@ -936,7 +924,9 @@ final class SteeringScreenVM {
         let streaming = min(1, max(0, tokensPerSecond / 40))
         // Violence follows whether the filter reaches any layer: 0 means it
         // runs but covers nothing, and the trace must not pretend otherwise.
-        let period = 2.4 - 1.5 * working
+        // Constant: a changing period would move the whole trace sideways the
+        // moment it changed, because the position is time divided by the period.
+        let period = 2.0
         let amplitude = 0.75 + 0.55 * currentIntensity + 0.15 * streaming
         var load = SteeringLoad()
         load.period = period
