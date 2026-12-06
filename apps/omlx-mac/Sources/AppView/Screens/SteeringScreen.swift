@@ -575,11 +575,18 @@ final class SteeringScreenVM {
     /// Models the alias may point at: the server's list minus the aliases
     /// themselves, which /v1/models also contains.
     var baseModelOptions: [String] {
-        // Without the alias list there is no way to tell the two apart, and
-        // offering an alias as its own target would be a loop.
-        guard let aliases = status?.aliases else { return [] }
-        let names = Set(aliases.keys)
+        // Read the folder, not the status payload: a rename lands on disk at
+        // once, while the server keeps reporting the old alias until it restarts.
+        let names = profileAliases()
         return modelOptions.filter { !names.contains($0) }.sorted { rank($0) < rank($1) }
+    }
+
+    private func profileAliases() -> Set<String> {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: profilesDir.path)) ?? []
+        return Set(
+            files.filter { $0.hasSuffix(".json") }
+                .map { ($0 as NSString).deletingPathExtension }
+        )
     }
 
     /// Lower is better: an original DeepSeek checkpoint, then a weakened one,
@@ -687,7 +694,8 @@ final class SteeringScreenVM {
         object["alias"] = name
         let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: target)
-        try? FileManager.default.removeItem(at: source)
+        // Leaving the old file behind would expose two aliases for one profile.
+        try FileManager.default.removeItem(at: source)
         restartRequired = true
         lastError = nil
     }
