@@ -477,10 +477,12 @@ enum SteeringECGShape {
         // Every beat differs a little, the way breathing shifts both the timing
         // and the amplitude of a real trace. All of it comes from the beat's own
         // phase, so the chain stays continuous while no two complexes match.
-        let drift = sin(beatPhase * 0.7) * 0.012 * (0.4 + strength)
-        let rScale = 1.0 + sin(beatPhase * 1.3 + 0.6) * 0.055
-        let widthScale = 1.0 + sin(beatPhase * 0.9 + 2.2) * 0.13
-        let tScale = 1.0 + sin(beatPhase * 1.7 + 1.4) * 0.20
+        // Incommensurable multipliers: with 0.7/1.3/0.9/1.7 every beat repeated
+        // after ten, so the whole screen looped every twelve seconds.
+        let drift = sin(beatPhase * 0.618) * 0.012 * (0.4 + strength)
+        let rScale = 1.0 + sin(beatPhase * 1.414 + 0.6) * 0.055
+        let widthScale = 1.0 + sin(beatPhase * 0.707 + 2.2) * 0.13
+        let tScale = 1.0 + sin(beatPhase * 1.732 + 1.4) * 0.20
 
         let P = bump(x, 0.16 + drift, 0.030 * widthScale) * 0.16
         let Q = bump(x, 0.295 + drift, 0.007 * widthScale) * -0.14
@@ -582,8 +584,8 @@ private struct SteeringECG: View {
         }
     }
 
-    /// Two complexes across the width. Three made the paper scroll at nearly
-    /// two screens a second, which reads as flicker rather than a trace.
+    /// Three and a half complexes across the width: enough to read the rhythm,
+    /// few enough that the paper does not scroll like a flicker.
     private var beatsOnScreen: Double { 3.5 }
 
     /// A failed connection breaks the trace instead of drawing a full complex.
@@ -837,8 +839,7 @@ final class SteeringScreenVM {
 
     /// Tokens per second through the served alias, for the waveform.
     private(set) var tokensPerSecond: Double = 0
-    /// Projected forwards per second, which drives the heart rate.
-    private(set) var forwardsPerSecond: Double = 0
+
     /// Changes once per poll so consecutive beats are never identical.
     /// Previous intensity and when it last changed, for the easing.
     private var intensityFrom: Double = 0
@@ -988,8 +989,6 @@ final class SteeringScreenVM {
             : ready.joined(separator: ", ")
     }
 
-    /// Idle (no requests) keeps a calm 1.6 s heartbeat; a busy server (60
-    /// requests per minute) beats every 0.45 s.
     var load: SteeringLoad {
         // Only the inputs travel with the view; intensity is derived per frame in
         // `draw` from the draw clock, so it stays continuous instead of stepping
@@ -1033,7 +1032,6 @@ final class SteeringScreenVM {
             requestsPerMinute = 0
             lastSample = nil
             tokensPerSecond = 0
-            forwardsPerSecond = 0
             lastErrorCount = 0
             phase = .inactive(String(localized: "steering.phase.disabled",
                                      defaultValue: "The server has not loaded steering. Turn it on above, then restart the server.",
@@ -1043,7 +1041,6 @@ final class SteeringScreenVM {
             requestsPerMinute = 0
             lastSample = nil
             tokensPerSecond = 0
-            forwardsPerSecond = 0
             lastErrorCount = 0
             phase = .unreachable(error.omlxDescription)
         }
@@ -1232,7 +1229,6 @@ final class SteeringScreenVM {
                 let requests = max(0, next.requests - last.requests)
                 requestsPerMinute = Double(requests) / seconds * 60
                 tokensPerSecond = Double(max(0, servedTokens - last.tokens)) / seconds
-                forwardsPerSecond = Double(max(0, (next.stats?["steered_forwards"] ?? 0) - last.forwards)) / seconds
             }
         }
         let forwards = next.stats?["steered_forwards"] ?? 0

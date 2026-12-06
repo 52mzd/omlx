@@ -275,3 +275,97 @@ final class SteeringECGWaveformTests: XCTestCase {
         XCTAssertLessThan(largest, 0.1, "the trace jumps between neighbouring samples")
     }
 }
+
+/// The intensity drives the amplitude of the whole trace, and it is the one
+/// piece that has to stay continuous frame to frame. Without these, a value
+/// that stepped on the poll or sat on a fixed floor would pass every other
+/// test in this file.
+final class SteeringECGIntensityTests: XCTestCase {
+
+    /// One second of 60 fps frames starting at `start`.
+    private func frames(
+        target: Double,
+        from: Double = 1.0,
+        changedAt: TimeInterval = 0,
+        lastForwardAt: TimeInterval,
+        start: TimeInterval,
+        count: Int = 60
+    ) -> [Double] {
+        (0..<count).map { index in
+            SteeringECGShape.intensity(
+                target: target,
+                from: from,
+                changedAt: changedAt,
+                at: start + Double(index) / 60,
+                lastForwardAt: lastForwardAt
+            )
+        }
+    }
+
+    private func largestStep(_ values: [Double]) -> Double {
+        zip(values, values.dropFirst()).map { abs($0 - $1) }.max() ?? 0
+    }
+
+    func testTheSteadyStateMovesContinuously() {
+        let values = frames(target: 1.0, lastForwardAt: 100, start: 200)
+        XCTAssertLessThan(largestStep(values), 0.01, "the trace stepped between frames")
+    }
+
+    func testADecayMovesContinuously() {
+        // Right after the two-second grace period, where the slope is steepest.
+        let values = frames(target: 1.0, lastForwardAt: 100, start: 102, count: 120)
+        XCTAssertLessThan(largestStep(values), 0.01, "the decay stepped between frames")
+    }
+
+    func testALevelChangeEasesInsteadOfSnapping() {
+        // The first frame after the change must still sit at the old level.
+        let first = SteeringECGShape.intensity(
+            target: 1.0, from: 0.35, changedAt: 100, at: 100, lastForwardAt: 100
+        )
+        XCTAssertEqual(first, 0.35, accuracy: 0.02, "the level snapped on the first frame")
+
+        let values = (0..<120).map { index in
+            SteeringECGShape.intensity(
+                target: 1.0, from: 0.35, changedAt: 100,
+                at: 100 + Double(index) / 60, lastForwardAt: 100
+            )
+        }
+        XCTAssertLessThan(largestStep(values), 0.01, "the level change stepped")
+    }
+
+    func testEveryLevelSettlesBelowThirtyPercentAfterTenSeconds() {
+        for target in [0.35, 0.5, 0.82, 1.0] {
+            var worst = 0.0
+            // Scan the stop phase: the wander makes some instants louder.
+            for index in 0..<400 {
+                let stop = 1.0 + Double(index) * 0.04
+                let before = SteeringECGShape.intensity(
+                    target: target, from: target, changedAt: 0,
+                    at: stop, lastForwardAt: stop
+                )
+                let after = SteeringECGShape.intensity(
+                    target: target, from: target, changedAt: 0,
+                    at: stop + 10, lastForwardAt: stop
+                )
+                worst = max(worst, after / before)
+            }
+            XCTAssertLessThan(
+                worst, 0.30,
+                "level \(target) only fell to \(worst * 100)% after ten idle seconds"
+            )
+        }
+    }
+
+    func testTheLevelKeepsItsOwnScaleWhenIdle() {
+        // A quiet filter must not be held at the same absolute floor as a busy
+        // one; that was what kept a 0.35 level at 78% of itself.
+        let busy = SteeringECGShape.intensity(
+            target: 1.0, from: 1.0, changedAt: 0, at: 200, lastForwardAt: 100
+        )
+        let quiet = SteeringECGShape.intensity(
+            target: 0.35, from: 0.35, changedAt: 0, at: 200, lastForwardAt: 100
+        )
+        XCTAssertLessThan(quiet, busy, "the floor ignored the level")
+        XCTAssertLessThan(quiet, 0.35 * 0.35, "the quiet level was held too high")
+    }
+}
