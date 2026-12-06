@@ -879,6 +879,15 @@ final class SteeringScreenVM {
     var steeredForwards: Int { status?.stats?["steered_forwards"] ?? 0 }
     var layersProjected: Int { status?.stats?["layers_projected"] ?? 0 }
 
+    /// Three states, not a gradient: nothing steered draws a calm line, a filter
+    /// that runs but covers no layer shakes the trace, and a filter that lands on
+    /// layers shakes it hard.
+    static func intensity(forwards: Int, layers: Int, perForward: Double) -> Double {
+        guard forwards > 0 else { return 0 }
+        guard layers > 0 else { return 0.35 }
+        return min(1.0, 0.82 + 0.18 * min(1, perForward / 8))
+    }
+
     /// Layers the filter actually touched per forward. Zero means the profile
     /// covers no layer of this model, so the projection runs but changes nothing.
     var layersPerForward: Double {
@@ -934,7 +943,7 @@ final class SteeringScreenVM {
         // Constant: a changing period would move the whole trace sideways the
         // moment it changed, because the position is time divided by the period.
         let period = 1.2
-        let amplitude = 0.75 + 0.55 * currentIntensity + 0.15 * streaming
+        let amplitude = 0.7 + 1.15 * currentIntensity + 0.15 * streaming
         var load = SteeringLoad()
         load.period = period
         load.amplitude = amplitude
@@ -1182,7 +1191,11 @@ final class SteeringScreenVM {
         // Ease the intensity: a jump between polls must not look like a glitch.
         // Eight layers reads as a full filter: a small model cannot reach 32,
         // and scaling by a large model's depth would leave every trace flat.
-        let reach = min(1, max(0, layersPerForward / 8))
+        let reach = Self.intensity(
+            forwards: steeredForwards,
+            layers: layersProjected,
+            perForward: layersPerForward
+        )
         if abs(reach - currentIntensity) > 0.04 {
             intensityFrom = currentIntensity
             intensityChangedAt = now.timeIntervalSinceReferenceDate
