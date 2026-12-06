@@ -5,7 +5,9 @@ One JSON object per line in ``~/omlx-ecg-data/logs/steer.jsonl``
 writing off). The serving path never raises because of a log write.
 
 Those two variables and ``OMLX_ECG_PINS`` exist for debugging a running
-server: they change where the trace goes, never what the server does.
+server. They change where the trace or the pin file is read; a pin file that
+does not match the tree disables the aliases, but a stock request still returns
+what it would without steering.
 """
 
 from __future__ import annotations
