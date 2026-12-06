@@ -480,7 +480,7 @@ private struct SteeringECG: View {
         let R = bump(x, 0.310 + drift, 0.007 + loadFactor * 0.002) * (1.0 + loadFactor * 0.06)
         let S = bump(x, 0.330 + drift, 0.009) * -0.26
         // Repolarisation grows and widens as more tokens flow.
-        let T = bump(x, 0.520 + drift, 0.045 + loadFactor * 0.020) * (0.30 + loadFactor * 0.22)
+        let T = bump(x, 0.520 + drift, 0.040 + loadFactor * 0.012) * (0.20 + loadFactor * 0.07)
         return P + Q + R + S + T
     }
 
