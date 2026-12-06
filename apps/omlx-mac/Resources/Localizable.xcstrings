@@ -64225,49 +64225,49 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Layers Reached (per forward)"
+            "value" : "Projection Points (per forward)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "生效层数（每次前向）"
+            "value" : "投影点（每次前向）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "生效層數（每次前向）"
+            "value" : "投影點（每次前向）"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "到達層数（1 回の順伝播あたり）"
+            "value" : "投影点（1 回の順伝播あたり）"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "적용 레이어 수(순전파당)"
+            "value" : "투영 지점(순전파당)"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erreichte Schichten (pro Forward)"
+            "value" : "Projektionspunkte (pro Forward)"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Livelli raggiunti (per forward)"
+            "value" : "Punti di proiezione (per forward)"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Затронуто слоёв (за проход)"
+            "value" : "Точек проекции (за проход)"
           }
         }
       }
@@ -64331,49 +64331,49 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "0 layers — filter runs but covers nothing here"
+            "value" : "0 points — filter runs but covers nothing here"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "0 层 —— 滤镜在跑，但没覆盖到这个模型的任何层"
+            "value" : "0 个点 —— 滤镜在跑，但没覆盖到这个模型的任何位置"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "0 層 —— 濾鏡在跑，但沒覆蓋到這個模型的任何層"
+            "value" : "0 個點 —— 濾鏡在跑，但沒覆蓋到這個模型的任何位置"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "0 層 — フィルターは動作中だがこのモデルの層をカバーしていない"
+            "value" : "0 点 — フィルターは動作中だがこのモデルの位置をカバーしていない"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "0개 레이어 — 필터는 동작하지만 이 모델의 레이어를 포함하지 않음"
+            "value" : "0개 지점 — 필터는 동작하지만 이 모델의 위치를 포함하지 않음"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "0 Schichten — Filter läuft, deckt aber keine Schicht dieses Modells ab"
+            "value" : "0 Punkte — Filter läuft, deckt aber keine Stelle dieses Modells ab"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "0 livelli — il filtro gira ma non copre alcun livello di questo modello"
+            "value" : "0 punti — il filtro gira ma non copre alcun punto di questo modello"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "0 слоёв — фильтр работает, но не покрывает слои этой модели"
+            "value" : "0 точек — фильтр работает, но не покрывает позиции этой модели"
           }
         }
       }

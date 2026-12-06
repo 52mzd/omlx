@@ -335,7 +335,7 @@ private struct SteeringMetricsSection: View {
             )
             MetricRow(
                 label: String(localized: "steering.metrics.reach",
-                              defaultValue: "Layers Reached (per forward)",
+                              defaultValue: "Projection Points (per forward)",
                               comment: "Row label for how many layers the projection actually touches"),
                 value: vm.reachSummary,
                 isLast: false
@@ -903,7 +903,7 @@ final class SteeringScreenVM {
         }
         guard layersProjected > 0 else {
             return String(localized: "steering.metrics.reach_none",
-                          defaultValue: "0 layers — filter runs but covers nothing here",
+                          defaultValue: "0 points — filter runs but covers nothing here",
                           comment: "Reach value when the profile matches no layer of the model")
         }
         return String(format: "%.0f", layersPerForward)
