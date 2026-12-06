@@ -117,19 +117,13 @@ private struct SteeringBaseModelSection: View {
                 isLast: true
             ) {
                 Picker("", selection: Binding(
-                    get: { vm.baseModel ?? "" },
+                    get: { vm.effectiveBaseModel ?? "" },
                     set: { next in
-                        Task {
-                            await vm.setBaseModel(next.isEmpty ? nil : next, client: services.client)
-                        }
+                        Task { await vm.setBaseModel(next.isEmpty ? nil : next, client: services.client) }
                     }
                 )) {
-                    Text(String(localized: "steering.base_model.auto",
-                                defaultValue: "From profile",
-                                comment: "Picker entry that keeps the profile's own base model"))
-                        .tag("")
                     ForEach(vm.baseModelOptions, id: \.self) { id in
-                        Text(id).tag(id)
+                        Text(vm.label(for: id)).tag(id)
                     }
                 }
                 .labelsHidden()
@@ -533,7 +527,34 @@ final class SteeringScreenVM {
         // offering an alias as its own target would be a loop.
         guard let aliases = status?.aliases else { return [] }
         let names = Set(aliases.keys)
-        return modelOptions.filter { !names.contains($0) }
+        return modelOptions.filter { !names.contains($0) }.sorted { rank($0) < rank($1) }
+    }
+
+    /// Lower is better: an original DeepSeek checkpoint, then a weakened one,
+    /// then anything else. Abliterated checkpoints answer nearly the same with
+    /// and without steering, so they are the wrong default.
+    private func rank(_ id: String) -> Int {
+        let isDeepseek = id.localizedCaseInsensitiveContains("deepseek")
+        let weakened = ["abliterated", "uncensored", "obliterated"]
+            .contains { id.lowercased().contains($0) }
+        if isDeepseek && !weakened { return 0 }
+        return isDeepseek ? 1 : 2
+    }
+
+    func label(for id: String) -> String {
+        if id == recommendedBaseModel { return id + " · " + String(localized: "steering.base_model.recommended", defaultValue: "Recommended", comment: "Suffix on the suggested base model") }
+        let weakened = ["abliterated", "uncensored", "obliterated"].contains { id.lowercased().contains($0) }
+        if weakened { return id + " · " + String(localized: "steering.base_model.weakened", defaultValue: "abliterated", comment: "Suffix on a checkpoint that was already abliterated") }
+        return id
+    }
+
+    var recommendedBaseModel: String? {
+        baseModelOptions.min { rank($0) < rank($1) }
+    }
+
+    /// What the server should target: the saved choice, else the recommendation.
+    var effectiveBaseModel: String? {
+        baseModel ?? recommendedBaseModel
     }
 
     var requests: Int { status?.stats?["requests"] ?? 0 }
