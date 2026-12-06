@@ -431,10 +431,12 @@ private struct SteeringECG: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: frameInterval, paused: false)) { timeline in
-            let now = timeline.date.timeIntervalSinceReferenceDate
+            // Read the clock at draw time: the timeline schedule is not
+            // guaranteed to fire when nothing else in the view changes.
             Canvas { context, size in
-                draw(&context, size: size, time: now)
+                draw(&context, size: size, time: Date().timeIntervalSinceReferenceDate)
             }
+            .id(timeline.date)
         }
         .frame(height: 160)
         .accessibilityLabel(String(localized: "steering.waveform.accessibility",
