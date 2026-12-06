@@ -11,6 +11,7 @@
 // Polling is on-screen-only: the `.task` below is cancelled when the view goes
 // away.
 
+import Combine
 import SwiftUI
 
 struct SteeringScreen: View {
@@ -29,6 +30,8 @@ struct SteeringScreen: View {
             FooterBar(error: vm.lastError)
         }
         .task { await vm.run(services: services) }
+        .onAppear { vm.startClock() }
+        .onDisappear { vm.stopClock() }
         // Hidden app: stop polling. The server keeps counting either way, so
         // nothing is lost while the page is out of sight.
         .onChange(of: scenePhase) { _, phase in
@@ -413,7 +416,7 @@ private struct SteeringWaveformSection: View {
 
         ListGroup {
             FreeRow(isLast: true, verticalPadding: 12) {
-                SteeringECG(phase: vm.phase, load: vm.load)
+                SteeringECG(phase: vm.phase, load: vm.load, clock: vm.clock)
             }
         }
     }
@@ -510,21 +513,23 @@ enum SteeringECGShape {
 private struct SteeringECG: View {
     let phase: SteeringPhase
     var load = SteeringLoad()
+    var clock: TimeInterval = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.omlxTheme) private var theme
+    /// Created once. A computed publisher is rebuilt on every body evaluation,
+    /// which resets the subscription and leaves onReceive never firing.
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: frameInterval, paused: false)) { timeline in
-            // Read the clock at draw time: the timeline schedule is not
-            // guaranteed to fire when nothing else in the view changes.
-            Canvas { context, size in
-                draw(&context, size: size, time: Date().timeIntervalSinceReferenceDate)
-            }
-            .id(timeline.date)
+        // A Timer rather than TimelineView: the timeline schedule stopped firing
+        // here once nothing else in the view changed, which froze the trace while
+        // the rest of the panel kept updating.
+        Canvas { context, size in
+            draw(&context, size: size, time: clock)
         }
         .frame(height: 160)
+
         .accessibilityLabel(String(localized: "steering.waveform.accessibility",
                                    defaultValue: "Model ECG: \(phase.label)",
                                    comment: "Accessibility label for the model ECG waveform; placeholder is the status"))
@@ -842,6 +847,10 @@ final class SteeringScreenVM {
 
     /// Tokens per second through the served alias, for the waveform.
     private(set) var tokensPerSecond: Double = 0
+    /// Drives the trace. Lives here, not in the view: a Timer closure captures a
+    /// copy of a struct view, so writing its @State does nothing.
+    private(set) var clock: TimeInterval = 0
+    @ObservationIgnored private var clockTimer: Timer?
 
     /// Previous intensity and when it last changed, for the easing.
     private var intensityFrom: Double = 0
@@ -1006,6 +1015,19 @@ final class SteeringScreenVM {
         load.intensityFrom = intensityFrom
         load.intensityChangedAt = intensityChangedAt
         return load
+    }
+
+    func startClock() {
+        clockTimer?.invalidate()
+        clock = Date().timeIntervalSinceReferenceDate
+        clockTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            self?.clock = Date().timeIntervalSinceReferenceDate
+        }
+    }
+
+    func stopClock() {
+        clockTimer?.invalidate()
+        clockTimer = nil
     }
 
     func run(services: AppServices) async {
