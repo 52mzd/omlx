@@ -477,8 +477,8 @@ enum SteeringECGShape {
         // Every beat differs a little, the way breathing shifts both the timing
         // and the amplitude of a real trace. All of it comes from the beat's own
         // phase, so the chain stays continuous while no two complexes match.
-        // Incommensurable multipliers: with 0.7/1.3/0.9/1.7 every beat repeated
-        // after ten, so the whole screen looped every twelve seconds.
+        // Ratios chosen so the pattern takes about a thousand beats to repeat;
+        // with small-integer ratios it repeated every ten and the screen looped.
         let drift = sin(beatPhase * 0.618) * 0.012 * (0.4 + strength)
         let rScale = 1.0 + sin(beatPhase * 1.414 + 0.6) * 0.055
         let widthScale = 1.0 + sin(beatPhase * 0.707 + 2.2) * 0.13
@@ -551,7 +551,6 @@ private struct SteeringECG: View {
         return (sin(time * 0.9) * 0.012 + sin(time * 0.37 + 1.1) * 0.008) * gain
     }
 
-    /// Fine tremor while tokens stream, gone when idle.
     /// How much of the error flash is left, fading over about two seconds.
     private func errorDecay(at time: TimeInterval) -> Double {
         let dt = time - load.errorAt
@@ -762,8 +761,8 @@ enum SteeringPhase: Equatable, Sendable {
     }
 }
 
-/// Heart rate inputs for the waveform. `period` is one beat in seconds,
-/// `amplitude` scales the PQRST complex, `errorPulse` flashes a new error.
+/// Inputs the waveform needs from the view model. The live amplitude is
+/// derived per frame in `draw`, not carried here.
 struct SteeringLoad: Equatable, Sendable {
     var period: Double = 1.2
     var errorPulse: Bool = false
@@ -802,7 +801,7 @@ final class SteeringScreenVM {
     private(set) var errorPulse = false
     var lastError: String?
 
-    @ObservationIgnored private var lastSample: (time: Date, requests: Int, tokens: Int, forwards: Int)?
+    @ObservationIgnored private var lastSample: (time: Date, requests: Int, tokens: Int)?
     /// The window the counters describe; cleared on reset.
     var startedAt: Date? {
         guard let stamp = status?.startedAt, stamp > 0 else { return nil }
@@ -840,7 +839,6 @@ final class SteeringScreenVM {
     /// Tokens per second through the served alias, for the waveform.
     private(set) var tokensPerSecond: Double = 0
 
-    /// Changes once per poll so consecutive beats are never identical.
     /// Previous intensity and when it last changed, for the easing.
     private var intensityFrom: Double = 0
     private var intensityChangedAt: TimeInterval = 0
@@ -1234,7 +1232,7 @@ final class SteeringScreenVM {
         let forwards = next.stats?["steered_forwards"] ?? 0
         if forwards > lastForwardCount { lastForwardAt = now.timeIntervalSinceReferenceDate }
         lastForwardCount = forwards
-        lastSample = (now, next.requests, servedTokens, forwards)
+        lastSample = (now, next.requests, servedTokens)
 
         // Ease the intensity: a jump between polls must not look like a glitch.
         // Eight layers reads as a full filter: a small model cannot reach 32,
