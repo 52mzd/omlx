@@ -96,6 +96,9 @@ private struct SteeringBaseModelSection: View {
     @Environment(AppServices.self) private var services
     @Environment(\.omlxTheme) private var theme
     @State private var draftAlias = ""
+    @State private var editingAlias = false
+    @State private var shownAlias = ""
+    private static let defaultAlias = "DeepSeek-V4.1-Flash-EGC"
 
     var body: some View {
         SectionHeader(
@@ -141,21 +144,41 @@ private struct SteeringBaseModelSection: View {
                 isLast: true
             ) {
                 HStack(spacing: 8) {
-                    TextField(vm.status?.readyAliases.first ?? "", text: $draftAlias)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 200)
-                        .onAppear { draftAlias = vm.status?.readyAliases.first ?? "" }
-                    Button(String(localized: "steering.alias.save",
-                                  defaultValue: "Save",
-                                  comment: "Button that renames the steering alias")) {
-                        guard let current = vm.status?.readyAliases.first else { return }
-                        do {
-                            try vm.renameAlias(current, to: draftAlias)
-                        } catch {
-                            vm.lastError = error.localizedDescription
+                    if editingAlias {
+                        TextField("", text: $draftAlias)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 220)
+                        Button(String(localized: "steering.alias.save",
+                                      defaultValue: "Save",
+                                      comment: "Button that commits the new alias")) {
+                            do {
+                                try vm.renameAlias(shownAlias, to: draftAlias)
+                                shownAlias = draftAlias.trimmingCharacters(in: .whitespacesAndNewlines)
+                                editingAlias = false
+                            } catch {
+                                vm.lastError = error.localizedDescription
+                            }
                         }
+                        .buttonStyle(.omlx(.normal, size: .small))
+                    } else {
+                        Text(shownAlias)
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(width: 220, alignment: .leading)
+                        Button(String(localized: "steering.alias.edit",
+                                      defaultValue: "Edit",
+                                      comment: "Button that unlocks the alias field")) {
+                            draftAlias = shownAlias
+                            editingAlias = true
+                        }
+                        .buttonStyle(.omlx(.normal, size: .small))
                     }
-                    .buttonStyle(.omlx(.normal, size: .small))
+                }
+                .onAppear {
+                    let current = vm.status?.readyAliases.first ?? ""
+                    shownAlias = current.isEmpty ? Self.defaultAlias : current
+                }
+                .onChange(of: vm.status?.readyAliases.first) { _, next in
+                    if !editingAlias, let next, !next.isEmpty { shownAlias = next }
                 }
             }
         }
