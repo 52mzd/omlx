@@ -134,11 +134,15 @@ def patch_scheduler(mod) -> None:
 
     @functools.wraps(orig_packed)
     def _forward_packed_prefill(self, plans):
-        profiles = tuple(_profile(p.state.request) for p in plans)
-        if any(p is not None for p in profiles):
-            # Packed rows share one sequence; their rows cannot be told apart.
-            raise RuntimeError("steering: packed prefill of steered requests is unsupported")
-        return orig_packed(self, plans)
+        steered = [p.state.request for p in plans if _profile(p.state.request) is not None]
+        if not steered:
+            return orig_packed(self, plans)
+        # Packed rows share one sequence, so their profiles cannot be told
+        # apart. Exclude them from later packs and run this round as chunks.
+        for request in steered:
+            request.packed_prefill_excluded = True
+        for plan in plans:
+            _forward_prefill_chunk(self, plan)
 
     S._forward_prefill_chunk = _forward_prefill_chunk
     S._do_external_prefill = _do_external_prefill

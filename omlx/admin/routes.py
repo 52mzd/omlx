@@ -6505,7 +6505,6 @@ async def update_global_settings(
             settings_steering.base_model = request.steering.base_model or None
         if request.steering.sweep_enabled is not None:
             settings_steering.sweep_enabled = request.steering.sweep_enabled
-        runtime_applied.append("steering")
         logger.info(
             "Steering settings updated: enabled=%s profiles_dir=%s sweep=%s",
             settings_steering.enabled,

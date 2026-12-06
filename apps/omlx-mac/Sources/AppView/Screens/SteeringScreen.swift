@@ -50,7 +50,7 @@ private struct SteeringToggleSection: View {
     var body: some View {
         SectionHeader(
             String(localized: "steering.section.title",
-                   defaultValue: "Activation Steering",
+                   defaultValue: "Model ECG",
                    comment: "Section header for the steering on/off switch"),
             subtitle: String(localized: "steering.section.subtitle",
                              defaultValue: "Serves behaviour variants of one loaded model through steering profiles.",
@@ -60,7 +60,7 @@ private struct SteeringToggleSection: View {
         ListGroup {
             Row(
                 label: String(localized: "steering.toggle.label",
-                              defaultValue: "Enable Steering",
+                              defaultValue: "Enable Model ECG",
                               comment: "Row label for the steering on/off switch"),
                 sublabel: String(localized: "steering.toggle.subtitle",
                                  defaultValue: "The server installs the steering hooks when it starts.",
@@ -110,7 +110,7 @@ private struct SteeringBaseModelSection: View {
     /// The row says which model is really used while no override is saved.
     private var baseModelHint: String {
         let hint = String(localized: "steering.base_model.hint",
-                          defaultValue: "Overrides the base model written in the profile.",
+                          defaultValue: "The server suggests one; pick a different checkpoint to override it.",
                           comment: "Sublabel for the alias target picker")
         guard vm.savedBaseModel == nil, let model = vm.displayBaseModel else { return hint }
         let template = String(localized: "steering.base_model.following",
@@ -125,14 +125,14 @@ private struct SteeringBaseModelSection: View {
                    defaultValue: "Base Model",
                    comment: "Section header for the alias target picker"),
             subtitle: String(localized: "steering.base_model.subtitle",
-                             defaultValue: "Which loaded checkpoint the alias resolves to. Pick the model you actually serve to avoid steering the wrong one.",
+                             defaultValue: "Which loaded checkpoint the alias stands for. Pick the model you actually serve, or the steering lands on the wrong one.",
                              comment: "Subtitle for the alias target picker")
         )
 
         ListGroup {
             Row(
                 label: String(localized: "steering.base_model.label",
-                              defaultValue: "Alias Target",
+                              defaultValue: "Target Model",
                               comment: "Row label for the alias target picker"),
                 sublabel: baseModelHint,
                 isLast: true
@@ -617,6 +617,8 @@ final class SteeringScreenVM {
     @ObservationIgnored private var lastSample: (time: Date, requests: Int)?
     @ObservationIgnored private var lastErrorCount = 0
     @ObservationIgnored private var errorPulseTask: Task<Void, Never>?
+    /// Profile names listed from `profilesDir`, keyed by that folder.
+    @ObservationIgnored private var aliasCache: (dir: String, names: Set<String>)?
 
     /// Models the alias may point at: the server's list minus the aliases
     /// themselves, which /v1/models also contains.
@@ -648,12 +650,17 @@ final class SteeringScreenVM {
         profileAliases().sorted()
     }
 
+    /// Listed once per folder and kept, so a render between polls does no file
+    /// I/O. The status poll and a rename clear it.
     private func profileAliases() -> Set<String> {
+        if let cache = aliasCache, cache.dir == profilesDir.path { return cache.names }
         let files = (try? FileManager.default.contentsOfDirectory(atPath: profilesDir.path)) ?? []
-        return Set(
+        let names = Set(
             files.filter { $0.hasSuffix(".json") }
                 .map { ($0 as NSString).deletingPathExtension }
         )
+        aliasCache = (profilesDir.path, names)
+        return names
     }
 
     /// Lower is better: an original DeepSeek checkpoint, then a weakened one,
@@ -711,10 +718,14 @@ final class SteeringScreenVM {
 
     func run(services: AppServices) async {
         await loadEnabled(services: services)
+        var nextModels = Date.distantPast
         while !Task.isCancelled {
             await refresh(services: services)
-            // The server may start after the page; keep the list current.
-            await loadModels(config: services.config)
+            // The model list barely changes; the status sample is the hot one.
+            if Date() >= nextModels {
+                await loadModels(config: services.config)
+                nextModels = Date().addingTimeInterval(10)
+            }
             try? await Task.sleep(for: .seconds(2))
         }
     }
@@ -741,15 +752,16 @@ final class SteeringScreenVM {
         }
     }
 
-    /// Where the profile files live, resolved the way the server does.
+    /// Where the profile files live. The status payload carries the folder the
+    /// running server actually reads; `resolveProfilesDir()` only guesses before
+    /// a server has answered.
     private(set) var profilesDir: URL = SteeringScreenVM.resolveProfilesDir()
-
-    private(set) var aliasToRename: String?
 
     /// Rename a profile's alias. The file name and the `alias` field must agree,
     /// so both change together; the server picks it up on the next start.
     func renameAlias(_ old: String, to new: String) throws {
         try Self.renameProfile(in: profilesDir, from: old, to: new)
+        aliasCache = nil
         restartRequired = true
         lastError = nil
     }
@@ -864,9 +876,9 @@ final class SteeringScreenVM {
         await refresh(services: services)
     }
 
-    /// The server reports the saved switch; the file is only the fallback for
-    /// a stopped server, where there is no settings endpoint to ask.
     /// The folder that actually holds profiles, whether or not a server answers.
+    /// Fallback only: a reachable server reports its own folder on the status
+    /// route, and that one wins.
     static func resolveProfilesDir() -> URL {
         let home = FileManager.default.homeDirectoryForCurrentUser
         for name in ["omlx-ecg-data", "omlx-steer-data"] {
@@ -889,7 +901,9 @@ final class SteeringScreenVM {
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = object["data"] as? [[String: Any]]
         else { return }
-        modelOptions = list.compactMap { $0["id"] as? String }.sorted()
+        let next = list.compactMap { $0["id"] as? String }.sorted()
+        // The list barely changes; assigning it every poll redraws the picker.
+        if next != modelOptions { modelOptions = next }
     }
 
     private func loadEnabled(services: AppServices) async {
@@ -928,6 +942,11 @@ final class SteeringScreenVM {
 
         status = next
         phase = Self.phase(for: next)
+        if let dir = next.profilesDir, !dir.isEmpty {
+            profilesDir = URL(fileURLWithPath: (dir as NSString).expandingTildeInPath)
+        }
+        // Re-list the folder with the poll rather than on every render.
+        aliasCache = nil
     }
 
     private func pulseError() {

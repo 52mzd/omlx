@@ -18,13 +18,15 @@ Off by default; with it off the server behaves exactly as stock.
   "steering": {
     "enabled": true,
     "profiles_dir": "~/omlx-ecg-data/profiles",
-    "sweep_enabled": false
+    "sweep_enabled": false,
+    "base_model": null
   }
 }
 ```
 
-`profiles_dir` defaults to `~/omlx-ecg-data/profiles`. A profile is a JSON file
-in that directory:
+`profiles_dir` defaults to `~/omlx-ecg-data/profiles`; `base_model` (unset by
+default) overrides the target every profile names. A profile is a JSON file in
+that directory:
 
 ```json
 {
@@ -50,7 +52,7 @@ curl localhost:8000/v1/chat/completions -H "Authorization: Bearer $KEY" \
   -d '{"model": "deepseek-unlocked", "messages": [{"role": "user", "content": "hi"}]}'
 ```
 
-Steered responses carry `X-Omlx-Steer: <alias>@<sha>`; stock requests do not.
+Steered responses carry `x-omlx-ecg: <alias>@<sha>`; stock requests do not.
 
 ## Guarantees
 
@@ -63,7 +65,7 @@ Steered responses carry `X-Omlx-Steer: <alias>@<sha>`; stock requests do not.
 ## Debugging
 
 Structured events go to `~/omlx-ecg-data/logs/steer.jsonl`
-(`OMLX_STEER_LOG_DIR` overrides, `OMLX_STEER_LOG=0` disables).
+(`OMLX_ECG_LOG_DIR` overrides, `OMLX_ECG_LOG=0` disables).
 A module whose source hash no longer matches `pins.json` stays unpatched and
 shows up in `failed` on the status route.
 

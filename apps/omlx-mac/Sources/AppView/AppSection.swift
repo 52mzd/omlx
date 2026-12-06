@@ -80,7 +80,7 @@ enum AppSection: String, Hashable, CaseIterable, Identifiable, Sendable {
                           comment: "Sidebar row label / navigation title for the Security section")
         case .steering:
             return String(localized: "sidebar.steering",
-                          defaultValue: "Steering",
+                          defaultValue: "Model ECG",
                           comment: "Sidebar row label / navigation title for the Steering section")
         case .about:
             return String(localized: "sidebar.about",

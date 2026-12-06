@@ -283,6 +283,9 @@ ignore = ["E501", "B905"]
 # Vendored upstream files (mlx-vlm copies under patches) keep their
 # original formatting for pin-bump diffability.
 extend-exclude = ["omlx/patches/*/vendor"]
+# The steering hooks bind the vendor's own names in place (``Block``,
+# ``Request``); renaming them breaks the pin diff against upstream.
+per-file-ignores = { "omlx/steering/**" = ["N806", "N807", "N812", "N818"] }
 
 [tool.mypy]
 python_version = "3.11"

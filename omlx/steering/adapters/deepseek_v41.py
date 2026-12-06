@@ -31,6 +31,7 @@ from pathlib import Path
 
 import mlx.core as mx
 
+from .. import observability as obs
 from .. import rows as R
 from ..kernel import project
 
@@ -125,7 +126,7 @@ def install(modules) -> None:
     cache_mod = modules["omlx.patches.deepseek_v41.cache"]
     try:
         from omlx.patches.mlx_lm_mtp.batch_generator import _MtpStepFallback
-    except Exception:  # pragma: no cover - MTP package missing
+    except ImportError:  # pragma: no cover - MTP package missing
         _MtpStepFallback = RuntimeError
 
     Block = language.Block
@@ -247,17 +248,19 @@ def install(modules) -> None:
         try:
             rows = R.resolve(int(input_ids.shape[0]))
         except R.AmbiguousRows as exc:
+            # Only the MTP step paths catch this; on any other path it must
+            # fail loudly rather than serve a mixed batch with the wrong rows.
             raise _MtpStepFallback(str(exc)) from exc
         if all(p is None for p in rows):
             return orig_forward(self, input_ids, cache, inputs_embeds, token_types, **kwargs)
-        R.stats["steered_forwards"] += 1
+        obs.count("steered_forwards")
         # Throughput: the tokens this forward actually carries. Prefill chunks
         # carry prompt tokens; decode steps carry one per row.
         n_tokens = int(input_ids.size)
         if R.PHASE.get() == "prefill":
-            R.stats["prompt_tokens"] += n_tokens
+            obs.count("prompt_tokens", n_tokens)
         else:
-            R.stats["generated_tokens"] += n_tokens
+            obs.count("generated_tokens", n_tokens)
         if not getattr(self, "_steer_engram_ids", False):
             for i, layer in enumerate(self.layers):
                 if "engram" in layer:

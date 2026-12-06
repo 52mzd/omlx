@@ -19,6 +19,8 @@ struct SteeringStatusDTO: Decodable, Equatable, Sendable {
     let version: String?
     let omlx: String?
     let sweep: Bool?
+    /// The folder the running server reads profiles from.
+    let profilesDir: String?
     let failed: [String: String]?
     /// Why the aliases are not ready yet, when the server knows.
     let reason: String?

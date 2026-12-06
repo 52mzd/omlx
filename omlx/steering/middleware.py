@@ -7,7 +7,7 @@
 * ``omlx_steer`` in a body is a sweep override. It is accepted only when sweep
   mode is on and only for sweep profiles; otherwise the request gets 400,
   never a silent ignore.
-* Steered responses carry ``X-Omlx-Steer: <alias>@<sha>``.
+* Steered responses carry ``x-omlx-ecg: <alias>@<sha>``.
 * An alias whose adapter is not ready answers 503 (oMLX's ``model_fallback``
   would otherwise silently serve the stock model under the alias name).
 * ``GET /v1/models`` lists the aliases; ``GET /v1/models/{alias}`` answers
@@ -42,7 +42,7 @@ _MODEL_PREFIX = "/v1/models/"
 class SteerMiddleware:
     def __init__(self, app, *, state):
         self.app = app
-        self.state = state  # omlx_steer.State
+        self.state = state  # omlx.steering.State
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -117,13 +117,17 @@ class SteerMiddleware:
             detail = f"steering model '{model}' is not available: {self.state.reason}"
             obs.event("error", stage="ready", alias=model, detail=detail)
             return await _error(send, 503, detail)
+        base_model = self.state.base_for(raw)
+        if not base_model:
+            detail = _missing_base(model)
+            obs.event("error", stage="base", alias=model, detail=detail)
+            return await _error(send, 400, detail)
         try:
             profile = store.resolve(model, override)
         except (ProfileError, OSError, ValueError) as exc:
             obs.event("error", stage="profile", alias=model, detail=str(exc))
             return await _error(send, 400, f"steering profile error: {exc}")
         obs.count("requests")
-        base_model = self.state.base_for(raw)
         obs.event("request", alias=model, base=base_model, sha=profile.sha)
         data["model"] = base_model
         new_body = json.dumps(data).encode()
@@ -139,7 +143,7 @@ class SteerMiddleware:
             await send(message)
 
         token = R.REQUEST_PROFILE.set(profile)
-        before = R.stats.get("steered_forwards", 0)
+        before = obs.counts().get("steered_forwards", 0)
         try:
             return await self.app(scope, replay, tagged_send)
         finally:
@@ -147,7 +151,7 @@ class SteerMiddleware:
             obs.event(
                 "forward",
                 alias=profile.alias,
-                count=R.stats.get("steered_forwards", 0) - before,
+                count=obs.counts().get("steered_forwards", 0) - before,
             )
 
     # -- GET /v1/models ----------------------------------------------------
@@ -171,7 +175,10 @@ class SteerMiddleware:
             return await self.app(scope, receive, send)
         if not self.state.ready(raw.get("model_type")):
             return await _error(send, 503, f"steering model '{model}' is not available: {self.state.reason}")
-        path = _MODEL_PREFIX + self.state.base_for(raw)
+        base = self.state.base_for(raw)
+        if not base:
+            return await _error(send, 503, _missing_base(model))
+        path = _MODEL_PREFIX + base
         scope = dict(scope, path=path, raw_path=quote(path).encode())
         start, parts = {}, []
 
@@ -218,6 +225,13 @@ class SteerMiddleware:
         headers.append((b"content-length", str(len(body)).encode()))
         await send(dict(start, headers=headers))
         await send({"type": "http.response.body", "body": body, "more_body": False})
+
+
+def _missing_base(model: str) -> str:
+    return (
+        f"steering model '{model}' has no base model: set base_model in its profile "
+        "file or pick a target model in the app"
+    )
 
 
 def _bearer(scope) -> HTTPAuthorizationCredentials | None:

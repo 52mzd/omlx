@@ -4,6 +4,7 @@
 import asyncio
 import importlib
 import json
+import types
 from pathlib import Path
 
 import pytest
@@ -84,7 +85,9 @@ def test_admin_patch_keeps_unspecified_steering_fields(tmp_path, monkeypatch):
     )
     result = asyncio.run(admin_routes.update_global_settings(request, is_admin=True))
 
-    assert "steering" in result["runtime_applied"]
+    # The hooks load at the server's next start, so a save is not a runtime
+    # change and must not be reported as one.
+    assert "steering" not in result["runtime_applied"]
     assert settings.steering.enabled is False
     assert settings.steering.profiles_dir == "/profiles"
 
@@ -280,6 +283,32 @@ def test_base_for_prefers_the_saved_override(profiles):
     assert state.base_for(raw) == "from-settings"
 
 
+def test_alias_without_a_base_model_answers_400_instead_of_forwarding_null(steering):
+    state, downstream, middleware = steering({"tiny-ecg": {"model_type": "tiny"}})
+    state.required["tiny"] = set()
+
+    outgoing = _drive(
+        middleware,
+        _http("/v1/chat/completions"),
+        json.dumps({"model": "tiny-ecg", "messages": []}).encode(),
+    )
+
+    assert outgoing[0]["status"] == 400
+    assert "no base model" in json.loads(outgoing[-1]["body"])["error"]["message"]
+    assert downstream.calls == []
+
+
+def test_status_reports_the_effective_base_and_the_profiles_folder(profiles):
+    (profiles / "tiny.json").write_text(json.dumps({"base_model": "from-profile"}))
+    state = State(ProfileStore(profiles))
+    state.base_model_override = "from-settings"
+
+    payload = state.status()
+
+    assert payload["profiles_dir"] == str(profiles)
+    assert payload["aliases"]["tiny"]["base_model"] == "from-settings"
+
+
 def test_resolve_pins_the_same_sha_for_the_same_profile_file(profiles):
     (profiles / "tiny.json").write_text(json.dumps({"base_model": "tiny"}))
 
@@ -354,3 +383,42 @@ def test_clearing_the_base_model_returns_to_the_profiles_own_value(tmp_path, mon
     asyncio.run(admin_routes.update_global_settings(request, is_admin=True))
 
     assert settings.steering.base_model is None
+
+
+def test_packed_prefill_of_a_steered_request_falls_back_to_single_chunks():
+    integration = importlib.import_module("omlx.steering.integration")
+    forwarded: list = []
+
+    class Scheduler:
+        def _forward_prefill_chunk(self, plan):
+            forwarded.append(plan)
+
+        def _do_external_prefill(self, request, *args, **kwargs):
+            pass
+
+        def _forward_packed_prefill(self, plans):
+            raise AssertionError("a steered row must not reach the packed forward")
+
+    class PromptProcessingBatch:
+        def prompt(self, tokens):
+            pass
+
+    module = types.SimpleNamespace(
+        _unregister_uid_row=lambda model, uid: None,
+        _unregister_uid_rows_for_model=lambda model: None,
+        Scheduler=Scheduler,
+        PromptProcessingBatch=PromptProcessingBatch,
+    )
+    integration.patch_scheduler(module)
+
+    steered = types.SimpleNamespace(_omlx_steer="a-profile")
+    stock = types.SimpleNamespace(_omlx_steer=None)
+    plans = [
+        types.SimpleNamespace(state=types.SimpleNamespace(request=stock)),
+        types.SimpleNamespace(state=types.SimpleNamespace(request=steered)),
+    ]
+
+    module.Scheduler()._forward_packed_prefill(plans)
+
+    assert forwarded == plans
+    assert steered.packed_prefill_excluded is True

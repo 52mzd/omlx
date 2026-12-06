@@ -3,6 +3,9 @@
 One JSON object per line in ``~/omlx-ecg-data/logs/steer.jsonl``
 (``OMLX_ECG_LOG_DIR`` overrides the directory, ``OMLX_ECG_LOG=0`` turns
 writing off). The serving path never raises because of a log write.
+
+Those two variables and ``OMLX_ECG_PINS`` exist for debugging a running
+server: they change where the trace goes, never what the server does.
 """
 
 from __future__ import annotations
@@ -66,6 +69,12 @@ def event(name: str, **fields) -> None:
 def count(key: str, n: int = 1) -> None:
     with _lock:
         _stats[key] = _stats.get(key, 0) + n
+
+
+def counts() -> dict:
+    """Copy of the counters, taken under the lock that guards them."""
+    with _lock:
+        return dict(_stats)
 
 
 def snapshot() -> dict:

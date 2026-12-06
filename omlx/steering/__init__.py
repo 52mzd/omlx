@@ -79,16 +79,24 @@ class State:
         """The model an alias actually resolves to, honouring the app's choice."""
         return self.base_model_override or raw.get("base_model")
 
+    def record_failure(self, name: str, reason: str) -> None:
+        with self._lock:
+            self.failed[name] = reason
+            self.reason = reason
+
+    def record_patch(self, names) -> None:
+        with self._lock:
+            self.patched.update(names)
+
     def status(self) -> dict:
         from . import observability as obs
-        from . import rows
 
         with self._lock:
             failed = dict(self.failed)
             patched = sorted(self.patched)
         aliases = {}
         for alias, raw in self.store.aliases().items():
-            aliases[alias] = {"base_model": raw.get("base_model"), "ready": self.ready(raw.get("model_type"))}
+            aliases[alias] = {"base_model": self.base_for(raw), "ready": self.ready(raw.get("model_type"))}
         # Only complain about the model when a profile exists to be let down by it.
         # With no profiles at all the actionable problem is the folder, not the model.
         if not aliases:
@@ -105,13 +113,14 @@ class State:
             "version": __version__,
             "omlx": self.omlx_version,
             "sweep": self.store.sweep_enabled,
+            "profiles_dir": str(self.store.root),
             "failed": failed,
             "reason": reason,
             "reason_kind": reason_kind,
             "reason_param": reason_param,
             "patched": patched,
             "aliases": aliases,
-            "stats": {**dict(rows.stats), **snap["stats"]},
+            "stats": snap["stats"],
             "log_file": snap["log_file"],
             "recent_errors": snap["recent_errors"],
         }
@@ -173,13 +182,12 @@ def _apply_module(state, pins, name, module, names, patch):
 
     err = _check_pins(module, names, pins)
     if err:
-        state.failed[name] = err
-        state.reason = err
+        state.record_failure(name, err)
         obs.event("error", stage="patch", module=name, detail=err)
         logger.error("steering: not patching %s: %s", name, err)
         return
     patch(module)
-    state.patched.add(name)
+    state.record_patch([name])
     obs.event("patch", module=name)
     logger.info("steering: patched %s", name)
 
@@ -195,20 +203,18 @@ def _apply_adapter(state, pins, adapter):
         modules[name] = module
         err = _check_pins(module, adapter["pins"][name], pins)
         if err:
-            state.failed[name] = err
-            state.reason = err
+            state.record_failure(name, err)
             obs.event("error", stage="adapter", model_type=adapter["model_type"], module=name, detail=err)
             logger.error("steering: adapter %s disabled: %s", adapter["model_type"], err)
             return
     try:
         adapter["install"](modules)
     except Exception as exc:  # a broken adapter must not crash oMLX
-        state.failed[adapter["model_type"]] = f"adapter install failed: {exc}"
-        state.reason = state.failed[adapter["model_type"]]
+        state.record_failure(adapter["model_type"], f"adapter install failed: {exc}")
         obs.event("error", stage="adapter", model_type=adapter["model_type"], detail=str(exc))
         logger.exception("steering: adapter %s install failed", adapter["model_type"])
         return
-    state.patched.update(adapter["modules"])
+    state.record_patch(adapter["modules"])
     for name in adapter["modules"]:
         obs.event("patch", module=name)
 
@@ -259,7 +265,7 @@ def install(
     if profiles_dir is not None:
         root = Path(profiles_dir).expanduser()
     else:
-        root = Path(os.environ.get("OMLX_ECG_PROFILES", Path.home() / "omlx-ecg-data" / "profiles"))
+        root = Path.home() / "omlx-ecg-data" / "profiles"
         if not root.is_dir():
             # The folder used to be called omlx-steer-data; keep reading it until it moves.
             legacy = Path.home() / "omlx-steer-data" / "profiles"
@@ -270,7 +276,7 @@ def install(
                     legacy, Path.home() / "omlx-ecg-data" / "profiles",
                 )
     if sweep is None:
-        sweep = os.environ.get("OMLX_ECG_SWEEP", "") == "1"
+        sweep = False
     state = State(ProfileStore(root, sweep_enabled=sweep))
     STATE = state
 
@@ -291,10 +297,10 @@ def install(
     try:
         pins = json.loads(PINS_FILE.read_text())
     except (OSError, ValueError) as exc:
-        state.failed["pins"] = f"cannot read {PINS_FILE}: {exc}"
-        state.reason = state.failed["pins"]
-        obs.event("error", stage="pins", detail=state.reason)
-        logger.error("steering: %s; steering disabled", state.reason)
+        reason = f"cannot read {PINS_FILE}: {exc}"
+        state.record_failure("pins", reason)
+        obs.event("error", stage="pins", detail=reason)
+        logger.error("steering: %s; steering disabled", reason)
         _install_middleware_hook(state, app)
         return state
     plan, adapter = _plan()

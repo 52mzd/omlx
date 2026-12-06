@@ -218,6 +218,13 @@ enum SettingsSearch {
             ("integrations.tool.dsh", "default model"),
         ])
         add(.integrations, ["integrations.section.mcp"], [("integrations.mcp.config_path", "configuration file JSON tools")])
+        add(.steering, ["steering.section.title"], [
+            ("steering.toggle.label", "activation steering behaviour variants model ECG"),
+        ])
+        add(.steering, ["steering.base_model.title"], [
+            ("steering.base_model.label", "checkpoint target model override"),
+            ("steering.alias.label", "model id rename profile"),
+        ])
         add(.security, [], [
             ("security.api_key.row_label", "authentication credential token"),
             ("security.auth.disable_verify", "disable authentication verification"),

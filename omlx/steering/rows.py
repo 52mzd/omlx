@@ -20,6 +20,8 @@ from collections import OrderedDict
 from collections.abc import Sequence
 from typing import Any
 
+from . import observability as obs
+
 logger = logging.getLogger("omlx.steering")
 
 # Effective profile of the HTTP request being handled (None = stock).
@@ -38,14 +40,6 @@ _by_request: OrderedDict[str, Any] = OrderedDict()
 _by_uid: OrderedDict[tuple[int, int], Any] = OrderedDict()
 _MAX = 8192
 
-stats = {
-    "ambiguous_main": 0,
-    "ambiguous_draft": 0,
-    "steered_forwards": 0,
-    "prompt_tokens": 0,
-    "generated_tokens": 0,
-}
-
 
 class AmbiguousRows(RuntimeError):
     """A forward mixes profiles but its rows cannot be matched to requests."""
@@ -58,11 +52,6 @@ def note_request(request_id: str, profile) -> None:
         _by_request[request_id] = profile
         while len(_by_request) > _MAX:
             _by_request.popitem(last=False)
-
-
-def request_profile(request_id: str):
-    with _lock:
-        return _by_request.get(request_id)
 
 
 def bind_uid(model, request_id: str, uid: int) -> None:
@@ -89,20 +78,9 @@ def unbind_model(model) -> None:
             del _by_uid[key]
 
 
-def forget_request(request_id: str) -> None:
-    with _lock:
-        _by_request.pop(request_id, None)
-
-
 def profiles_for_uids(model, uids: Sequence[int]) -> tuple:
     with _lock:
         return tuple(_by_uid.get((id(model), int(u))) for u in uids)
-
-
-def any_steered_uid(model) -> bool:
-    mid = id(model)
-    with _lock:
-        return any(k[0] == mid for k in _by_uid)
 
 
 @contextlib.contextmanager
@@ -156,10 +134,10 @@ def resolve(n_rows: int, *, draft: bool = False) -> tuple:
     if len(rows) == n_rows:
         return rows
     if draft:
-        stats["ambiguous_draft"] += 1
+        obs.count("ambiguous_draft")
         _debug_once("draft", n_rows, len(rows))
         return (None,) * n_rows
-    stats["ambiguous_main"] += 1
+    obs.count("ambiguous_main")
     _debug_once("main", n_rows, len(rows))
     raise AmbiguousRows(f"forward has {n_rows} rows but its scope lists {len(rows)} mixed profiles")
 
@@ -174,8 +152,9 @@ def _debug_once(kind, n_rows, n_scope):
     import traceback
 
     key = (kind, n_rows, n_scope, tuple(f.name for f in traceback.extract_stack(limit=12)))
-    if key in _seen_debug:
-        return
-    _seen_debug.add(key)
+    with _lock:
+        if key in _seen_debug:
+            return
+        _seen_debug.add(key)
     logger.warning("steering: ambiguous %s forward rows=%d scope=%d\n%s", kind, n_rows, n_scope,
                    "".join(traceback.format_stack(limit=12)))

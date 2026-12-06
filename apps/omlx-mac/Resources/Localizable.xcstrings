@@ -25396,7 +25396,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Noch keine Profile."
+            "value" : "Noch keine %@-Profile."
           }
         },
         "en" : {
