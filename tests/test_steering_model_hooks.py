@@ -4,7 +4,8 @@
 Installs the steering hooks, then decodes two requests in one batch: one with a
 profile and one stock. The stock row must stay bit for bit what the same batch
 produces with no steered row, and the steered row must match the same request
-decoded alone. Needs ``.work/dev/models/tiny`` (``tools/make_tiny_v41.py``);
+decoded alone. Needs a DeepSeek-V4.1 checkpoint at ``.work/dev/models/tiny``,
+which ``tools/make_tiny_v41.py`` builds from a real tokenizer;
 skipped without it.
 """
 
