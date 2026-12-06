@@ -1149,6 +1149,7 @@ class SteeringSettings:
 
     enabled: bool = False
     profiles_dir: str | None = None
+    base_model: str | None = None
     sweep_enabled: bool = False
 
     def to_dict(self) -> dict[str, Any]:
@@ -1156,6 +1157,7 @@ class SteeringSettings:
         return {
             "enabled": self.enabled,
             "profiles_dir": self.profiles_dir,
+            "base_model": self.base_model,
             "sweep_enabled": self.sweep_enabled,
         }
 
@@ -1165,6 +1167,7 @@ class SteeringSettings:
         return cls(
             enabled=bool(data.get("enabled", False)),
             profiles_dir=data.get("profiles_dir"),
+            base_model=data.get("base_model"),
             sweep_enabled=bool(data.get("sweep_enabled", False)),
         )
 

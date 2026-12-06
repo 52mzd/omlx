@@ -223,6 +223,7 @@ struct GlobalSettingsDTO: Codable, Equatable, Sendable {
     struct SteeringSettings: Codable, Equatable, Sendable {
         var enabled: Bool? = nil
         var profilesDir: String? = nil
+        var baseModel: String? = nil
         var sweepEnabled: Bool? = nil
     }
 

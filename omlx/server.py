@@ -2642,6 +2642,7 @@ def init_server(
             _install_steering(
                 profiles_dir=global_settings.steering.profiles_dir,
                 sweep=global_settings.steering.sweep_enabled,
+                base_model=global_settings.steering.base_model,
                 app=app,
             )
             logger.info("Activation steering: enabled")

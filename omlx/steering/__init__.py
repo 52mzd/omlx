@@ -29,7 +29,7 @@ __version__ = "0.1.0"
 logger = logging.getLogger("omlx.steering")
 
 SUPPORTED_OMLX = ("0.8.5",)
-PINS_FILE = Path(os.environ.get("OMLX_STEER_PINS") or Path(__file__).with_name("pins.json"))
+PINS_FILE = Path(os.environ.get("OMLX_ECG_PINS") or Path(__file__).with_name("pins.json"))
 
 
 def _resolve_attr(module, qualname):
@@ -53,6 +53,8 @@ class State:
     def __init__(self, store):
         self.store = store
         self.reason = "model code not loaded yet"
+        # Chosen in the app; overrides each profile's own base_model when set.
+        self.base_model_override: str | None = None
         self.omlx_version = None
         self._lock = threading.Lock()
         self.patched: set[str] = set()
@@ -72,6 +74,10 @@ class State:
             return False
         return True
 
+
+    def base_for(self, raw: dict) -> str:
+        """The model an alias actually resolves to, honouring the app's choice."""
+        return self.base_model_override or raw.get("base_model")
 
     def status(self) -> dict:
         from . import observability as obs
@@ -233,6 +239,7 @@ def install(
     profiles_dir: str | os.PathLike | None = None,
     *,
     sweep: bool | None = None,
+    base_model: str | None = None,
     app=None,
 ) -> State:
     """Install the steering hooks.
@@ -245,11 +252,11 @@ def install(
     from .profiles import ProfileStore
 
     if profiles_dir is None:
-        root = Path(os.environ.get("OMLX_STEER_PROFILES", Path.home() / "omlx-steer-data" / "profiles"))
+        root = Path(os.environ.get("OMLX_ECG_PROFILES", Path.home() / "omlx-ecg-data" / "profiles"))
     else:
         root = Path(profiles_dir).expanduser()
     if sweep is None:
-        sweep = os.environ.get("OMLX_STEER_SWEEP", "") == "1"
+        sweep = os.environ.get("OMLX_ECG_SWEEP", "") == "1"
     state = State(ProfileStore(root, sweep_enabled=sweep))
     STATE = state
 
@@ -293,6 +300,7 @@ def install(
         if name in sys.modules:
             hook(sys.modules[name])
             hooks.pop(name)
+    state.base_model_override = base_model or None
     sys.meta_path.insert(0, _Finder(hooks))
     _install_middleware_hook(state, app)
     logger.info("steering %s: profiles in %s, sweep %s", __version__, root, "on" if sweep else "off")

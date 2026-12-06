@@ -20,6 +20,7 @@ struct SteeringScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SteeringToggleSection(vm: vm)
+            SteeringBaseModelSection(vm: vm)
             SteeringStatusSection(vm: vm)
             SteeringMetricsSection(vm: vm)
             SteeringWaveformSection(vm: vm)
@@ -82,6 +83,57 @@ private struct SteeringToggleSection: View {
                     ))
                     .tint(theme.greenDot)
                 }
+            }
+        }
+    }
+}
+
+// MARK: - Base model
+
+private struct SteeringBaseModelSection: View {
+    var vm: SteeringScreenVM
+
+    @Environment(AppServices.self) private var services
+    @Environment(\.omlxTheme) private var theme
+
+    var body: some View {
+        SectionHeader(
+            String(localized: "steering.base_model.title",
+                   defaultValue: "Base Model",
+                   comment: "Section header for the alias target picker"),
+            subtitle: String(localized: "steering.base_model.subtitle",
+                             defaultValue: "Which loaded checkpoint the alias resolves to. Pick the model you actually serve to avoid steering the wrong one.",
+                             comment: "Subtitle for the alias target picker")
+        )
+
+        ListGroup {
+            Row(
+                label: String(localized: "steering.base_model.label",
+                              defaultValue: "Alias Target",
+                              comment: "Row label for the alias target picker"),
+                sublabel: String(localized: "steering.base_model.hint",
+                                 defaultValue: "Overrides the base model written in the profile.",
+                                 comment: "Sublabel for the alias target picker"),
+                isLast: true
+            ) {
+                Picker("", selection: Binding(
+                    get: { vm.baseModel ?? "" },
+                    set: { next in
+                        Task {
+                            await vm.setBaseModel(next.isEmpty ? nil : next, client: services.client)
+                        }
+                    }
+                )) {
+                    Text(String(localized: "steering.base_model.auto",
+                                defaultValue: "From profile",
+                                comment: "Picker entry that keeps the profile's own base model"))
+                        .tag("")
+                    ForEach(vm.modelOptions, id: \.self) { id in
+                        Text(id).tag(id)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: 260)
             }
         }
     }
@@ -158,7 +210,7 @@ private struct SteeringMetricsSection: View {
                    defaultValue: "Traffic",
                    comment: "Section header for the steering traffic metrics"),
             subtitle: String(localized: "steering.metrics.subtitle",
-                             defaultValue: "Read from /v1/omlx-steer/status every 2 seconds.",
+                             defaultValue: "Read from /v1/omlx-ecg/status every 2 seconds.",
                              comment: "Subtitle for the steering traffic metrics")
         )
 
@@ -457,6 +509,8 @@ struct SteeringLoad: Equatable, Sendable {
 @Observable
 final class SteeringScreenVM {
     private(set) var enabled = false
+    private(set) var baseModel: String?
+    private(set) var modelOptions: [String] = []
     private(set) var restartRequired = false
     private(set) var phase: SteeringPhase = .inactive(
         String(localized: "steering.phase.waiting",
@@ -498,6 +552,7 @@ final class SteeringScreenVM {
 
     func run(services: AppServices) async {
         await loadEnabled(services: services)
+        await loadModels(config: services.config)
         while !Task.isCancelled {
             await refresh(services: services)
             try? await Task.sleep(for: .seconds(2))
@@ -523,6 +578,21 @@ final class SteeringScreenVM {
             lastSample = nil
             lastErrorCount = 0
             phase = .unreachable(error.omlxDescription)
+        }
+    }
+
+    func setBaseModel(_ next: String?, client: OMLXClient) async {
+        do {
+            _ = try await client.updateGlobalSettings(
+                GlobalSettingsPatch(
+                    steering: GlobalSettingsDTO.SteeringSettings(baseModel: next)
+                )
+            )
+            baseModel = next
+            restartRequired = true
+            lastError = nil
+        } catch {
+            lastError = error.omlxDescription
         }
     }
 
@@ -556,10 +626,27 @@ final class SteeringScreenVM {
 
     /// The server reports the saved switch; the file is only the fallback for
     /// a stopped server, where there is no settings endpoint to ask.
+    /// Base model ids the server currently offers, for the alias target picker.
+    private func loadModels(config: AppConfig) async {
+        guard let url = AppConfig.httpURL(
+            host: config.host, port: config.port, path: "/v1/models"
+        ) else { return }
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        if let key = config.apiKey, !key.isEmpty {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = object["data"] as? [[String: Any]]
+        else { return }
+        modelOptions = list.compactMap { $0["id"] as? String }.sorted()
+    }
+
     private func loadEnabled(services: AppServices) async {
         do {
             let settings = try await services.client.getGlobalSettings()
             enabled = settings.steering?.enabled ?? false
+            baseModel = settings.steering?.baseModel
         } catch {
             do {
                 enabled = try AppConfig.steeringEnabled(basePath: services.config.basePath)
@@ -623,7 +710,7 @@ final class SteeringScreenVM {
 
     private static func fetchStatus(config: AppConfig) async throws -> SteeringStatusDTO {
         guard let url = AppConfig.httpURL(
-            host: config.host, port: config.port, path: "/v1/omlx-steer/status"
+            host: config.host, port: config.port, path: "/v1/omlx-ecg/status"
         ) else {
             throw OMLXClientError.invalidURL
         }

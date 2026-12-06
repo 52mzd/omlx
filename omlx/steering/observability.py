@@ -1,7 +1,7 @@
-"""Structured event log and counters for omlx-steer.
+"""Structured event log and counters for the model ECG detector.
 
-One JSON object per line in ``~/omlx-steer-data/logs/steer.jsonl``
-(``OMLX_STEER_LOG_DIR`` overrides the directory, ``OMLX_STEER_LOG=0`` turns
+One JSON object per line in ``~/omlx-ecg-data/logs/steer.jsonl``
+(``OMLX_ECG_LOG_DIR`` overrides the directory, ``OMLX_ECG_LOG=0`` turns
 writing off). The serving path never raises because of a log write.
 """
 
@@ -17,12 +17,12 @@ from pathlib import Path
 
 logger = logging.getLogger("omlx.steering")
 
-LOG_DIR = Path(os.environ.get("OMLX_STEER_LOG_DIR") or Path.home() / "omlx-steer-data" / "logs")
+LOG_DIR = Path(os.environ.get("OMLX_ECG_LOG_DIR") or Path.home() / "omlx-ecg-data" / "logs")
 LOG_FILE = LOG_DIR / "steer.jsonl"
 MAX_BYTES = 8 * 1024 * 1024
 RECENT_ERRORS = 20
 MAX_DETAIL = 300
-ENABLED = os.environ.get("OMLX_STEER_LOG", "1") != "0"
+ENABLED = os.environ.get("OMLX_ECG_LOG", "1") != "0"
 
 _lock = threading.Lock()
 _stats = {"requests": 0, "errors": 0}

@@ -1,4 +1,4 @@
-// Slice of `GET /v1/omlx-steer/status`, served by the steering middleware.
+// Slice of `GET /v1/omlx-ecg/status`, served by the steering middleware.
 // The route is not under /admin/api, so it is not part of OMLXClient's
 // surface; SteeringScreen fetches it directly.
 

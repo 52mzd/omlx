@@ -3435,18 +3435,21 @@ def test_inference_opt_in_keeps_network_management_requirements(
 def test_steering_settings_round_trip():
     settings = SteeringSettings(
         enabled=True,
-        profiles_dir="~/omlx-steer-data/profiles",
+        profiles_dir="~/omlx-ecg-data/profiles",
+        base_model="tiny",
         sweep_enabled=True,
     )
     assert settings.to_dict() == {
         "enabled": True,
-        "profiles_dir": "~/omlx-steer-data/profiles",
+        "profiles_dir": "~/omlx-ecg-data/profiles",
+        "base_model": "tiny",
         "sweep_enabled": True,
     }
     assert SteeringSettings.from_dict(settings.to_dict()) == settings
     assert SteeringSettings.from_dict({}).to_dict() == {
         "enabled": False,
         "profiles_dir": None,
+        "base_model": None,
         "sweep_enabled": False,
     }
 

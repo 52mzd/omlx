@@ -53,13 +53,13 @@ class SteerMiddleware:
             return await self._models(scope, receive, send)
         if method == "GET" and path.startswith(_MODEL_PREFIX):
             return await self._model(scope, receive, send, unquote(path[len(_MODEL_PREFIX):]))
-        if method == "GET" and path == "/v1/omlx-steer/status":
+        if method == "GET" and path == "/v1/omlx-ecg/status":
             return await self._status(scope, send)
         if method == "POST" and path in _POST_PATHS:
             return await self._post(scope, receive, send)
         return await self.app(scope, receive, send)
 
-    # -- GET /v1/omlx-steer/status -----------------------------------------
+    # -- GET /v1/omlx-ecg/status -----------------------------------------
     async def _status(self, scope, send):
         if not await self._authorized(scope, send):
             return
@@ -123,8 +123,9 @@ class SteerMiddleware:
             obs.event("error", stage="profile", alias=model, detail=str(exc))
             return await _error(send, 400, f"steering profile error: {exc}")
         obs.count("requests")
-        obs.event("request", alias=model, base=raw["base_model"], sha=profile.sha)
-        data["model"] = raw["base_model"]
+        base_model = self.state.base_for(raw)
+        obs.event("request", alias=model, base=base_model, sha=profile.sha)
+        data["model"] = base_model
         new_body = json.dumps(data).encode()
         headers = [(k, v) for k, v in scope["headers"] if k.lower() != b"content-length"]
         headers.append((b"content-length", str(len(new_body)).encode()))
@@ -134,7 +135,7 @@ class SteerMiddleware:
 
         async def tagged_send(message):
             if message["type"] == "http.response.start":
-                message = dict(message, headers=list(message.get("headers", [])) + [(b"x-omlx-steer", tag)])
+                message = dict(message, headers=list(message.get("headers", [])) + [(b"x-omlx-ecg", tag)])
             await send(message)
 
         token = R.REQUEST_PROFILE.set(profile)
@@ -170,7 +171,7 @@ class SteerMiddleware:
             return await self.app(scope, receive, send)
         if not self.state.ready(raw.get("model_type")):
             return await _error(send, 503, f"steering model '{model}' is not available: {self.state.reason}")
-        path = _MODEL_PREFIX + raw["base_model"]
+        path = _MODEL_PREFIX + self.state.base_for(raw)
         scope = dict(scope, path=path, raw_path=quote(path).encode())
         start, parts = {}, []
 
@@ -206,7 +207,7 @@ class SteerMiddleware:
         if isinstance(data, dict) and isinstance(data.get("data"), list):
             listed = {m.get("id"): m for m in data["data"] if isinstance(m, dict)}
             for alias, raw in self.state.store.aliases().items():
-                base = listed.get(raw.get("base_model"))
+                base = listed.get(self.state.base_for(raw))
                 if base is None or alias in listed or not raw.get("listed", True):
                     continue
                 if not self.state.ready(raw.get("model_type")):

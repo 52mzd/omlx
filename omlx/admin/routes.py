@@ -803,6 +803,7 @@ class SteeringSettingsRequest(BaseModel):
 
     enabled: bool | None = None
     profiles_dir: str | None = None
+    base_model: str | None = None
     sweep_enabled: bool | None = None
 
 
@@ -6499,6 +6500,8 @@ async def update_global_settings(
             settings_steering.enabled = request.steering.enabled
         if "profiles_dir" in request.steering.model_fields_set:
             settings_steering.profiles_dir = request.steering.profiles_dir or None
+        if "base_model" in request.steering.model_fields_set:
+            settings_steering.base_model = request.steering.base_model or None
         if request.steering.sweep_enabled is not None:
             settings_steering.sweep_enabled = request.steering.sweep_enabled
         runtime_applied.append("steering")
