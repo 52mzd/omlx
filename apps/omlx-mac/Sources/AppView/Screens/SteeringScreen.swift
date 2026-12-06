@@ -133,7 +133,7 @@ private struct SteeringStatusSection: View {
                                 comment: "Detector subtitle: oMLX version; placeholder is the version"))
         }
         parts.append(String(localized: "steering.status.modules",
-                            defaultValue: "\(status.patched?.count ?? 0) modules patched",
+                            defaultValue: "\(String(status.patched?.count ?? 0)) modules patched",
                             comment: "Detector subtitle: number of patched modules; placeholder is the count"))
         return parts.joined(separator: " · ")
     }
@@ -247,8 +247,8 @@ private struct SteeringECG: View {
         }
         .frame(height: 160)
         .accessibilityLabel(String(localized: "steering.waveform.accessibility",
-                                   defaultValue: "Steering detector: \(phase.label)",
-                                   comment: "Accessibility label for the steering ECG waveform; placeholder is the status"))
+                                   defaultValue: "Model ECG: \(phase.label)",
+                                   comment: "Accessibility label for the model ECG waveform; placeholder is the status"))
     }
 
     /// A ready heartbeat and a new-error flash need frames; the rest is a still
