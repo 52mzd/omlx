@@ -63324,19 +63324,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Overrides the base model written in the profile."
+            "value" : "A specific model here overrides the profile's own base_model."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "覆盖配置档里写的 base model。"
+            "value" : "选了具体模型就覆盖配置文件里的 base_model。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "覆寫設定檔裡寫的 base model。"
+            "value" : "選了具體模型就覆寫設定檔裡的 base_model。"
           }
         },
         "ja" : {
@@ -63383,13 +63383,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按配置档"
+            "value" : "用配置文件里的"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "依設定檔"
+            "value" : "用設定檔裡的"
           }
         },
         "ja" : {
