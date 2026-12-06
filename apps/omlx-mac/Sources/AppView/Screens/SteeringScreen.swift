@@ -430,7 +430,7 @@ private struct SteeringECG: View {
     @Environment(\.omlxTheme) private var theme
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: frameInterval, paused: !animates)) { timeline in
+        TimelineView(.animation(minimumInterval: frameInterval, paused: false)) { timeline in
             let now = timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
             }
@@ -450,8 +450,12 @@ private struct SteeringECG: View {
         return reduceMotion || phase == .ready || load.errorPulse
     }
 
+    /// A paused timeline is not guaranteed to draw at all, which left the
+    /// section blank whenever the detector was not ready. It always runs; an
+    /// inactive trace simply redraws slowly.
     private var frameInterval: Double {
-        reduceMotion ? 1.0 / 12 : 1.0 / 60
+        if reduceMotion { return 1.0 / 12 }
+        return animates ? 1.0 / 60 : 1.0 / 6
     }
 
     // MARK: Waveform
@@ -1125,7 +1129,7 @@ final class SteeringScreenVM {
             host: config.host, port: config.port, path: "/v1/models"
         ) else { return }
         var request = URLRequest(url: url, timeoutInterval: 5)
-        if let key = config.apiKey, !key.isEmpty {
+        if let key = Self.liveKey(fallback: config.apiKey), !key.isEmpty {
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
         guard let (data, _) = try? await URLSession.shared.data(for: request),
@@ -1235,6 +1239,15 @@ final class SteeringScreenVM {
         return .ready
     }
 
+
+    /// The key the server is running with right now. Reading it from the startup
+    /// snapshot misses a key that was written after launch, and every /v1 call
+    /// then answers 401.
+    private static func liveKey(fallback: String?) -> String? {
+        if let key = AppConfig.load().apiKey, !key.isEmpty { return key }
+        return fallback
+    }
+
     private static func fetchStatus(config: AppConfig) async throws -> SteeringStatusDTO {
         guard let url = AppConfig.httpURL(
             host: config.host, port: config.port, path: "/v1/omlx-ecg/status"
@@ -1243,7 +1256,7 @@ final class SteeringScreenVM {
         }
         var request = URLRequest(url: url, timeoutInterval: 5)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let key = config.apiKey, !key.isEmpty {
+        if let key = Self.liveKey(fallback: config.apiKey), !key.isEmpty {
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
 
