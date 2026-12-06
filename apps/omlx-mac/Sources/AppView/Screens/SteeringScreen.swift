@@ -128,7 +128,7 @@ private struct SteeringBaseModelSection: View {
                                 defaultValue: "From profile",
                                 comment: "Picker entry that keeps the profile's own base model"))
                         .tag("")
-                    ForEach(vm.modelOptions, id: \.self) { id in
+                    ForEach(vm.baseModelOptions, id: \.self) { id in
                         Text(id).tag(id)
                     }
                 }
@@ -525,6 +525,16 @@ final class SteeringScreenVM {
     @ObservationIgnored private var lastSample: (time: Date, requests: Int)?
     @ObservationIgnored private var lastErrorCount = 0
     @ObservationIgnored private var errorPulseTask: Task<Void, Never>?
+
+    /// Models the alias may point at: the server's list minus the aliases
+    /// themselves, which /v1/models also contains.
+    var baseModelOptions: [String] {
+        // Without the alias list there is no way to tell the two apart, and
+        // offering an alias as its own target would be a loop.
+        guard let aliases = status?.aliases else { return [] }
+        let names = Set(aliases.keys)
+        return modelOptions.filter { !names.contains($0) }
+    }
 
     var requests: Int { status?.stats?["requests"] ?? 0 }
     var steeredForwards: Int { status?.stats?["steered_forwards"] ?? 0 }
