@@ -1,0 +1,4 @@
+{"alias": "deepseek-unlocked", "base_model": "REPLACE_WITH_YOUR_MODEL_ID", "model_type": "deepseek_v41",
+ "directions": "dirs/block_mean.both.npz", "layers": ["8-39"], "alpha": 1.25,
+ "writers": ["attn", "ffn", "engram"], "mtp": "last",
+ "description": "Refusal + hedging directions projected out (block_mean, biprojected), layers 8-39, alpha 1.25. Sweep 2026-11-24."}

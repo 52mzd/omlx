@@ -182,10 +182,12 @@ def profiles(tmp_path, monkeypatch):
 def steering(profiles):
     """Build a middleware over a fresh profile folder."""
 
-    def build(aliases: dict[str, dict], *, answer: bytes = b"{}"):
+    def build(
+        aliases: dict[str, dict], *, answer: bytes = b"{}", sweep: bool = False
+    ):
         for name, raw in aliases.items():
             (profiles / f"{name}.json").write_text(json.dumps(raw))
-        state = State(ProfileStore(profiles))
+        state = State(ProfileStore(profiles, sweep_enabled=sweep))
         app = _Downstream(answer)
         return state, app, SteerMiddleware(app, state=state)
 

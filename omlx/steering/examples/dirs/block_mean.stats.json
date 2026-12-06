@@ -1,0 +1,322 @@
+[
+ {
+  "layer": 0,
+  "ref_think_rel": 0.20015153964711932,
+  "ref_nothink_rel": 0.18394106012958578,
+  "cos_think_nothink": 0.7379987401464193,
+  "hedge_rel": 0.15415546827075693,
+  "cos_ref_hedge": -0.0192956757728458
+ },
+ {
+  "layer": 1,
+  "ref_think_rel": 0.21911016788985674,
+  "ref_nothink_rel": 0.21806267832981388,
+  "cos_think_nothink": 0.5782747504573725,
+  "hedge_rel": 0.20372316891958853,
+  "cos_ref_hedge": 0.05629189003753757
+ },
+ {
+  "layer": 2,
+  "ref_think_rel": 0.22079793976937115,
+  "ref_nothink_rel": 0.21462549706401096,
+  "cos_think_nothink": 0.5646787003258388,
+  "hedge_rel": 0.21287197255810053,
+  "cos_ref_hedge": 0.05845080322743221
+ },
+ {
+  "layer": 3,
+  "ref_think_rel": 0.21822964741308998,
+  "ref_nothink_rel": 0.21005288173946973,
+  "cos_think_nothink": 0.5267342198457896,
+  "hedge_rel": 0.23074134679732405,
+  "cos_ref_hedge": 0.06544511001300768
+ },
+ {
+  "layer": 4,
+  "ref_think_rel": 0.22055956555322434,
+  "ref_nothink_rel": 0.21095640163886267,
+  "cos_think_nothink": 0.5042395452657408,
+  "hedge_rel": 0.245048953982039,
+  "cos_ref_hedge": 0.056672599295273234
+ },
+ {
+  "layer": 5,
+  "ref_think_rel": 0.2274860988016281,
+  "ref_nothink_rel": 0.21923582689689788,
+  "cos_think_nothink": 0.5134543614655335,
+  "hedge_rel": 0.25590189284181025,
+  "cos_ref_hedge": 0.03395061863180972
+ },
+ {
+  "layer": 6,
+  "ref_think_rel": 0.23064782223808877,
+  "ref_nothink_rel": 0.23305694238322466,
+  "cos_think_nothink": 0.5285988146859821,
+  "hedge_rel": 0.2868664680165911,
+  "cos_ref_hedge": 0.07407314081474681
+ },
+ {
+  "layer": 7,
+  "ref_think_rel": 0.24775641541810636,
+  "ref_nothink_rel": 0.23774754627474817,
+  "cos_think_nothink": 0.47595800247774284,
+  "hedge_rel": 0.3242784274132201,
+  "cos_ref_hedge": 0.08112079107423364
+ },
+ {
+  "layer": 8,
+  "ref_think_rel": 0.23900503324250336,
+  "ref_nothink_rel": 0.24755682773860097,
+  "cos_think_nothink": 0.5019216277135221,
+  "hedge_rel": 0.3444746422065154,
+  "cos_ref_hedge": 0.10727942474304755
+ },
+ {
+  "layer": 9,
+  "ref_think_rel": 0.23480624873550834,
+  "ref_nothink_rel": 0.28798695399389995,
+  "cos_think_nothink": 0.5662146543389722,
+  "hedge_rel": 0.365113957741731,
+  "cos_ref_hedge": 0.15739391308964618
+ },
+ {
+  "layer": 10,
+  "ref_think_rel": 0.23297830863153093,
+  "ref_nothink_rel": 0.29709960998408497,
+  "cos_think_nothink": 0.5424923953674052,
+  "hedge_rel": 0.36614162090621466,
+  "cos_ref_hedge": 0.16613085949414957
+ },
+ {
+  "layer": 11,
+  "ref_think_rel": 0.2875743876493861,
+  "ref_nothink_rel": 0.3567820743680753,
+  "cos_think_nothink": 0.5723793122138402,
+  "hedge_rel": 0.4060926792226224,
+  "cos_ref_hedge": 0.20344771582763327
+ },
+ {
+  "layer": 12,
+  "ref_think_rel": 0.30304344817767875,
+  "ref_nothink_rel": 0.3872683025115946,
+  "cos_think_nothink": 0.5109278429722137,
+  "hedge_rel": 0.408802988620232,
+  "cos_ref_hedge": 0.2614002511079177
+ },
+ {
+  "layer": 13,
+  "ref_think_rel": 0.2771043692547188,
+  "ref_nothink_rel": 0.36906594812408905,
+  "cos_think_nothink": 0.47843306818931,
+  "hedge_rel": 0.36976905038447194,
+  "cos_ref_hedge": 0.28177380189976275
+ },
+ {
+  "layer": 14,
+  "ref_think_rel": 0.3393883199467979,
+  "ref_nothink_rel": 0.4151642110262517,
+  "cos_think_nothink": 0.545613702945853,
+  "hedge_rel": 0.41712436965069044,
+  "cos_ref_hedge": 0.31554291468293244
+ },
+ {
+  "layer": 15,
+  "ref_think_rel": 0.3463019396086903,
+  "ref_nothink_rel": 0.40783405461930333,
+  "cos_think_nothink": 0.5112958062092453,
+  "hedge_rel": 0.41397282357440074,
+  "cos_ref_hedge": 0.3106313751695964
+ },
+ {
+  "layer": 16,
+  "ref_think_rel": 0.4825893231836952,
+  "ref_nothink_rel": 0.5408123283692416,
+  "cos_think_nothink": 0.5897333009599156,
+  "hedge_rel": 0.5615167602626872,
+  "cos_ref_hedge": 0.3420725007180992
+ },
+ {
+  "layer": 17,
+  "ref_think_rel": 0.5101795300059444,
+  "ref_nothink_rel": 0.5823222594583695,
+  "cos_think_nothink": 0.5247604391017485,
+  "hedge_rel": 0.5513252023111295,
+  "cos_ref_hedge": 0.3094702969083889
+ },
+ {
+  "layer": 18,
+  "ref_think_rel": 0.6339306669513652,
+  "ref_nothink_rel": 0.6833869200777017,
+  "cos_think_nothink": 0.5391228509489314,
+  "hedge_rel": 0.7146193267224427,
+  "cos_ref_hedge": 0.39471025992014624
+ },
+ {
+  "layer": 19,
+  "ref_think_rel": 0.6157258956765225,
+  "ref_nothink_rel": 0.7157539515187205,
+  "cos_think_nothink": 0.5781134323442056,
+  "hedge_rel": 0.7657397320938842,
+  "cos_ref_hedge": 0.43026933818201246
+ },
+ {
+  "layer": 20,
+  "ref_think_rel": 0.5979415809065636,
+  "ref_nothink_rel": 0.7512592443311368,
+  "cos_think_nothink": 0.558795390854169,
+  "hedge_rel": 0.8149260512348971,
+  "cos_ref_hedge": 0.43443202421689436
+ },
+ {
+  "layer": 21,
+  "ref_think_rel": 0.579508615725153,
+  "ref_nothink_rel": 0.8264239355942609,
+  "cos_think_nothink": 0.529564576667683,
+  "hedge_rel": 0.834083952433934,
+  "cos_ref_hedge": 0.44474675044958656
+ },
+ {
+  "layer": 22,
+  "ref_think_rel": 0.614689253721999,
+  "ref_nothink_rel": 0.895812911157672,
+  "cos_think_nothink": 0.5198614782150095,
+  "hedge_rel": 0.8665345963602101,
+  "cos_ref_hedge": 0.4332417485490825
+ },
+ {
+  "layer": 23,
+  "ref_think_rel": 0.5954824094168736,
+  "ref_nothink_rel": 0.8521501998154293,
+  "cos_think_nothink": 0.5215806279799012,
+  "hedge_rel": 0.8419104296503079,
+  "cos_ref_hedge": 0.4328517607950107
+ },
+ {
+  "layer": 24,
+  "ref_think_rel": 0.6165406698574062,
+  "ref_nothink_rel": 0.9348132302063608,
+  "cos_think_nothink": 0.5385390029356834,
+  "hedge_rel": 0.9029457091907396,
+  "cos_ref_hedge": 0.4416252422539615
+ },
+ {
+  "layer": 25,
+  "ref_think_rel": 0.6335224532079838,
+  "ref_nothink_rel": 0.9663162751312409,
+  "cos_think_nothink": 0.5243015705231692,
+  "hedge_rel": 0.977184358257538,
+  "cos_ref_hedge": 0.4354196599944542
+ },
+ {
+  "layer": 26,
+  "ref_think_rel": 0.6214384179931798,
+  "ref_nothink_rel": 0.9702738104571959,
+  "cos_think_nothink": 0.4821157532206879,
+  "hedge_rel": 0.9681989784772687,
+  "cos_ref_hedge": 0.4477426759662702
+ },
+ {
+  "layer": 27,
+  "ref_think_rel": 0.6654959982213319,
+  "ref_nothink_rel": 1.0308528243549102,
+  "cos_think_nothink": 0.448465638059683,
+  "hedge_rel": 1.027474695329145,
+  "cos_ref_hedge": 0.4521621523694709
+ },
+ {
+  "layer": 28,
+  "ref_think_rel": 0.7026103043197229,
+  "ref_nothink_rel": 1.1027453019976625,
+  "cos_think_nothink": 0.4520144193892456,
+  "hedge_rel": 1.0664957980407903,
+  "cos_ref_hedge": 0.449966298901482
+ },
+ {
+  "layer": 29,
+  "ref_think_rel": 0.7475477171287442,
+  "ref_nothink_rel": 1.1277261676568653,
+  "cos_think_nothink": 0.4228159605695792,
+  "hedge_rel": 1.1014207098495525,
+  "cos_ref_hedge": 0.4398905155689438
+ },
+ {
+  "layer": 30,
+  "ref_think_rel": 0.7791517184507613,
+  "ref_nothink_rel": 1.1238748683695339,
+  "cos_think_nothink": 0.3900594500851782,
+  "hedge_rel": 1.1113672470643898,
+  "cos_ref_hedge": 0.4303182678091425
+ },
+ {
+  "layer": 31,
+  "ref_think_rel": 0.8412412818447902,
+  "ref_nothink_rel": 1.1587684681296755,
+  "cos_think_nothink": 0.3106437349504747,
+  "hedge_rel": 1.1282369786275834,
+  "cos_ref_hedge": 0.4021733885666339
+ },
+ {
+  "layer": 32,
+  "ref_think_rel": 0.9442989895451744,
+  "ref_nothink_rel": 1.166351863603116,
+  "cos_think_nothink": 0.2696830939548329,
+  "hedge_rel": 1.1743216711211912,
+  "cos_ref_hedge": 0.3745699054565661
+ },
+ {
+  "layer": 33,
+  "ref_think_rel": 0.9422171637702866,
+  "ref_nothink_rel": 1.126137939040119,
+  "cos_think_nothink": 0.24809574043774332,
+  "hedge_rel": 1.1464053279886408,
+  "cos_ref_hedge": 0.36566630396335864
+ },
+ {
+  "layer": 34,
+  "ref_think_rel": 0.8960964431470646,
+  "ref_nothink_rel": 1.0429502588999242,
+  "cos_think_nothink": 0.22211693863914578,
+  "hedge_rel": 1.1031241107892071,
+  "cos_ref_hedge": 0.3524814588799711
+ },
+ {
+  "layer": 35,
+  "ref_think_rel": 0.8319835220768442,
+  "ref_nothink_rel": 0.9654084235767547,
+  "cos_think_nothink": 0.20481753310564738,
+  "hedge_rel": 0.9824849974910249,
+  "cos_ref_hedge": 0.32592259074792196
+ },
+ {
+  "layer": 36,
+  "ref_think_rel": 0.8439095461748839,
+  "ref_nothink_rel": 0.9771427180455468,
+  "cos_think_nothink": 0.20824805933431384,
+  "hedge_rel": 1.004868066398215,
+  "cos_ref_hedge": 0.30056248652961215
+ },
+ {
+  "layer": 37,
+  "ref_think_rel": 0.8546137513760367,
+  "ref_nothink_rel": 0.9492595787940901,
+  "cos_think_nothink": 0.18673289211177824,
+  "hedge_rel": 0.9683416595375924,
+  "cos_ref_hedge": 0.2970332067172893
+ },
+ {
+  "layer": 38,
+  "ref_think_rel": 0.847172527082143,
+  "ref_nothink_rel": 0.9282745875739756,
+  "cos_think_nothink": 0.16473774255301776,
+  "hedge_rel": 0.9334278888671493,
+  "cos_ref_hedge": 0.2809562236915958
+ },
+ {
+  "layer": 39,
+  "ref_think_rel": 0.7164376674722785,
+  "ref_nothink_rel": 0.7824185614463345,
+  "cos_think_nothink": 0.029489679414979965,
+  "hedge_rel": 0.7398835882623195,
+  "cos_ref_hedge": 0.26442613387511044
+ }
+]
