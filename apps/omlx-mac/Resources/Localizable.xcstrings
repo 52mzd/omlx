@@ -61893,49 +61893,49 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Read from /v1/omlx-steer/status every 2 seconds."
+            "value" : "Read from /v1/omlx-ecg/status every 2 seconds."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每 2 秒读取一次 /v1/omlx-steer/status。"
+            "value" : "每 2 秒读取一次 /v1/omlx-ecg/status。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每 2 秒讀取一次 /v1/omlx-steer/status。"
+            "value" : "每 2 秒讀取一次 /v1/omlx-ecg/status。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "/v1/omlx-steer/status を 2 秒ごとに読み取ります。"
+            "value" : "/v1/omlx-ecg/status を 2 秒ごとに読み取ります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "/v1/omlx-steer/status를 2초마다 읽습니다."
+            "value" : "/v1/omlx-ecg/status를 2초마다 읽습니다."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Liest /v1/omlx-steer/status alle 2 Sekunden."
+            "value" : "Liest /v1/omlx-ecg/status alle 2 Sekunden."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Legge /v1/omlx-steer/status ogni 2 secondi."
+            "value" : "Legge /v1/omlx-ecg/status ogni 2 secondi."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Читает /v1/omlx-steer/status каждые 2 секунды."
+            "value" : "Читает /v1/omlx-ecg/status каждые 2 секунды."
           }
         }
       }
@@ -63420,6 +63420,59 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Из профиля"
+          }
+        }
+      }
+    },
+    "steering.reason.no_profiles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No profiles in %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 里没有配置档。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 裡沒有設定檔。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ にプロファイルがありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 프로필이 없습니다."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Profile in %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun profilo in %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В %@ нет профилей."
           }
         }
       }

@@ -93,10 +93,13 @@ class State:
         # With no profiles at all the actionable problem is the folder, not the model.
         if not aliases:
             reason = "no steering profiles found in %s" % self.store.root
+            reason_kind, reason_param = "no_profiles", str(self.store.root)
         elif any(entry["ready"] for entry in aliases.values()):
             reason = None
+            reason_kind, reason_param = None, None
         else:
             reason = self.reason
+            reason_kind, reason_param = "not_ready", self.reason
         snap = obs.snapshot()
         return {
             "version": __version__,
@@ -104,6 +107,8 @@ class State:
             "sweep": self.store.sweep_enabled,
             "failed": failed,
             "reason": reason,
+            "reason_kind": reason_kind,
+            "reason_param": reason_param,
             "patched": patched,
             "aliases": aliases,
             "stats": {**dict(rows.stats), **snap["stats"]},
@@ -251,10 +256,19 @@ def install(
     global STATE
     from .profiles import ProfileStore
 
-    if profiles_dir is None:
-        root = Path(os.environ.get("OMLX_ECG_PROFILES", Path.home() / "omlx-ecg-data" / "profiles"))
-    else:
+    if profiles_dir is not None:
         root = Path(profiles_dir).expanduser()
+    else:
+        root = Path(os.environ.get("OMLX_ECG_PROFILES", Path.home() / "omlx-ecg-data" / "profiles"))
+        if not root.is_dir():
+            # The folder used to be called omlx-steer-data; keep reading it until it moves.
+            legacy = Path.home() / "omlx-steer-data" / "profiles"
+            if legacy.is_dir():
+                root = legacy
+                logger.warning(
+                    "steering: reading profiles from %s; move it to %s",
+                    legacy, Path.home() / "omlx-ecg-data" / "profiles",
+                )
     if sweep is None:
         sweep = os.environ.get("OMLX_ECG_SWEEP", "") == "1"
     state = State(ProfileStore(root, sweep_enabled=sweep))

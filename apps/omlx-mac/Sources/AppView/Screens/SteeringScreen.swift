@@ -698,6 +698,12 @@ final class SteeringScreenVM {
                                     comment: "Detector detail when the steering hooks patched nothing"))
         }
         if status.readyAliases.isEmpty {
+            if let kind = status.reasonKind, kind == "no_profiles" {
+                let template = String(localized: "steering.reason.no_profiles",
+                                      defaultValue: "No profiles in %@.",
+                                      comment: "Detector detail when the profiles folder is empty; placeholder is the folder")
+                return .inactive(template.replacingOccurrences(of: "%@", with: status.reasonParam ?? ""))
+            }
             if let reason = status.reason, !reason.isEmpty {
                 return .inactive(reason)
             }

@@ -22,6 +22,9 @@ struct SteeringStatusDTO: Decodable, Equatable, Sendable {
     let failed: [String: String]?
     /// Why the aliases are not ready yet, when the server knows.
     let reason: String?
+    /// Machine-readable form of `reason`, so the app can localise it.
+    let reasonKind: String?
+    let reasonParam: String?
     let patched: [String]?
     let aliases: [String: AliasInfo]?
     let stats: [String: Int]?
