@@ -121,6 +121,7 @@ class State:
             "patched": patched,
             "aliases": aliases,
             "stats": snap["stats"],
+            "started_at": obs.started_at(),
             "log_file": snap["log_file"],
             "recent_errors": snap["recent_errors"],
         }

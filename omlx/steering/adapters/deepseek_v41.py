@@ -93,6 +93,10 @@ def _apply(st: _Forward, layer: int, y, writer: str):
         alphas.append(p.alpha_for(layer) if d is not None else 0.0)
     if all(d is None for d in dirs):
         return y
+    # A direction exists for this layer, so the projection actually moves the
+    # activation. Counting it separates a working filter from one that runs but
+    # covers no layer of this model.
+    obs.count("layers_projected")
     return project(y, dirs, alphas, impl=impl)
 
 
@@ -217,6 +221,8 @@ def install(modules) -> None:
                 alphas.append(p.alpha_for(c.n_layers + stage) if d is not None else 0.0)
                 if d is not None:
                     impl = p.impl
+            if any(a != 0.0 for a in alphas):
+                obs.count("layers_projected")
             return project(y, dirs, alphas, impl=impl)
 
         # Upstream DSparkBlock.__call__ with the two writer outputs projected.

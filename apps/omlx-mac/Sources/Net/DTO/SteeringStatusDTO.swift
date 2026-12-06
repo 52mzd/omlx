@@ -30,6 +30,8 @@ struct SteeringStatusDTO: Decodable, Equatable, Sendable {
     let patched: [String]?
     let aliases: [String: AliasInfo]?
     let stats: [String: Int]?
+    /// Unix time when the current counting window began.
+    let startedAt: Double?
     let logFile: String?
     let recentErrors: [LogEvent]?
 

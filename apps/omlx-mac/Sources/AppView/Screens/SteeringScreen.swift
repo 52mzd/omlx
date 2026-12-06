@@ -15,6 +15,7 @@ import SwiftUI
 
 struct SteeringScreen: View {
     @Environment(AppServices.self) private var services
+    @Environment(\.scenePhase) private var scenePhase
     @State private var vm = SteeringScreenVM()
 
     var body: some View {
@@ -28,6 +29,11 @@ struct SteeringScreen: View {
             FooterBar(error: vm.lastError)
         }
         .task { await vm.run(services: services) }
+        // Hidden app: stop polling. The server keeps counting either way, so
+        // nothing is lost while the page is out of sight.
+        .onChange(of: scenePhase) { _, phase in
+            vm.paused = phase != .active
+        }
     }
 }
 
@@ -296,6 +302,7 @@ private struct SteeringStatusSection: View {
 
 private struct SteeringMetricsSection: View {
     var vm: SteeringScreenVM
+    @Environment(AppServices.self) private var services
 
     var body: some View {
         SectionHeader(
@@ -330,6 +337,13 @@ private struct SteeringMetricsSection: View {
                 isLast: false
             )
             MetricRow(
+                label: String(localized: "steering.metrics.reach",
+                              defaultValue: "Layers Reached (per forward)",
+                              comment: "Row label for how many layers the projection actually touches"),
+                value: vm.reachSummary,
+                isLast: false
+            )
+            MetricRow(
                 label: String(localized: "steering.metrics.alias_generated",
                               defaultValue: "Tokens Generated (this model)",
                               comment: "Row label for tokens generated through the served alias"),
@@ -341,8 +355,27 @@ private struct SteeringMetricsSection: View {
                               defaultValue: "Prompt Tokens (this model)",
                               comment: "Row label for prompt tokens consumed by the served alias"),
                 value: vm.aliasPromptTokens.formatted(),
+                isLast: false
+            )
+            MetricRow(
+                label: String(localized: "steering.metrics.window",
+                              defaultValue: "Counting Since",
+                              comment: "Row label for when the current counting window opened"),
+                value: vm.windowLabel,
                 isLast: true
             )
+
+            HStack {
+                Spacer()
+                Button(String(localized: "steering.metrics.clear",
+                              defaultValue: "Clear Counters",
+                              comment: "Button that resets the server's counters")) {
+                    Task { await vm.clearCounters(config: services.config) }
+                }
+                .buttonStyle(.omlx(.normal, size: .small))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
         }
     }
 }
@@ -665,6 +698,40 @@ final class SteeringScreenVM {
     var lastError: String?
 
     @ObservationIgnored private var lastSample: (time: Date, requests: Int, tokens: Int)?
+    /// The window the counters describe; cleared on reset.
+    var startedAt: Date? {
+        guard let stamp = status?.startedAt, stamp > 0 else { return nil }
+        return Date(timeIntervalSince1970: stamp)
+    }
+
+    /// Set while the app is hidden: the runner keeps the window but stops
+    /// polling, and the counters live on in the server either way.
+    var paused = false
+
+    /// How long the current counting window has been open.
+    var windowLabel: String {
+        guard let startedAt else { return "—" }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: startedAt, relativeTo: Date())
+    }
+
+    /// Ask the server to drop its counters and restart the window.
+    func clearCounters(config: AppConfig) async {
+        guard let url = AppConfig.httpURL(
+            host: config.host, port: config.port, path: "/v1/omlx-ecg/reset"
+        ) else { return }
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.httpMethod = "POST"
+        if let key = config.apiKey, !key.isEmpty {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+        _ = try? await URLSession.shared.data(for: request)
+        // The next poll brings the zeroed counters back.
+        lastSample = nil
+        tokensPerSecond = 0
+    }
+
     /// Tokens per second through the served alias, for the waveform.
     private(set) var tokensPerSecond: Double = 0
     /// Changes once per poll so consecutive beats are never identical.
@@ -754,6 +821,28 @@ final class SteeringScreenVM {
 
     var requests: Int { status?.stats?["requests"] ?? 0 }
     var steeredForwards: Int { status?.stats?["steered_forwards"] ?? 0 }
+    var layersProjected: Int { status?.stats?["layers_projected"] ?? 0 }
+
+    /// Layers the filter actually touched per forward. Zero means the profile
+    /// covers no layer of this model, so the projection runs but changes nothing.
+    var layersPerForward: Double {
+        guard steeredForwards > 0 else { return 0 }
+        return Double(layersProjected) / Double(steeredForwards)
+    }
+
+    var reachSummary: String {
+        guard steeredForwards > 0 else {
+            return String(localized: "steering.metrics.reach_idle",
+                          defaultValue: "No forward yet",
+                          comment: "Reach value before the first steered forward")
+        }
+        guard layersProjected > 0 else {
+            return String(localized: "steering.metrics.reach_none",
+                          defaultValue: "0 layers — filter runs but covers nothing here",
+                          comment: "Reach value when the profile matches no layer of the model")
+        }
+        return String(format: "%.0f", layersPerForward)
+    }
 
     /// Tokens the server attributed to the alias currently being served. The
     /// adapter records them under `generated_tokens@<alias>`.
@@ -796,9 +885,11 @@ final class SteeringScreenVM {
         await loadEnabled(services: services)
         var nextModels = Date.distantPast
         while !Task.isCancelled {
-            await refresh(services: services)
+            if !paused {
+                await refresh(services: services)
+            }
             // The model list barely changes; the status sample is the hot one.
-            if Date() >= nextModels {
+            if !paused, Date() >= nextModels {
                 await loadModels(config: services.config)
                 nextModels = Date().addingTimeInterval(10)
             }

@@ -53,6 +53,15 @@ class SteerMiddleware:
             return await self._models(scope, receive, send)
         if method == "GET" and path.startswith(_MODEL_PREFIX):
             return await self._model(scope, receive, send, unquote(path[len(_MODEL_PREFIX):]))
+        if method == "POST" and path == "/v1/omlx-ecg/reset":
+            if not await self._authorized(scope, send):
+                return
+            from . import observability as obs
+
+            obs.reset()
+            await _json(send, 200, {"reset": True, "started_at": obs.started_at()})
+            return
+
         if method == "GET" and path == "/v1/omlx-ecg/status":
             return await self._status(scope, send)
         if method == "POST" and path in _POST_PATHS:

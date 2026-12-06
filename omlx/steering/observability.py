@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 import threading
 from collections import deque
 from datetime import datetime
@@ -31,6 +32,7 @@ ENABLED = os.environ.get("OMLX_ECG_LOG", "1") != "0"
 
 _lock = threading.Lock()
 _stats = {"requests": 0, "errors": 0}
+_started = time.time()
 _recent: deque = deque(maxlen=RECENT_ERRORS)
 
 
@@ -66,6 +68,21 @@ def event(name: str, **fields) -> None:
                 fh.write(line)
         except OSError as exc:
             logger.debug("steering: log write failed: %s", exc)
+
+
+def started_at() -> float:
+    """Unix time of the first counted event since the last reset."""
+    with _lock:
+        return _started
+
+
+def reset() -> None:
+    """Drop every counter and restart the window."""
+    global _started
+    with _lock:
+        _stats.clear()
+        _stats.update({"requests": 0, "errors": 0})
+        _started = time.time()
 
 
 def count(key: str, n: int = 1, *, alias: str | None = None) -> None:
