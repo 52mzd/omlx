@@ -62847,49 +62847,49 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The trace beats faster as requests arrive."
+            "value" : "The trace shifts with the projection strength and the token flow."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请求越多，波形跳得越快。"
+            "value" : "波形随投影强度与 token 流量变化。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請求越多，波形跳得越快。"
+            "value" : "波形隨投影強度與 token 流量變化。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リクエストが増えるほど波形が速く打ちます。"
+            "value" : "波形は投影強度とトークンの流量に合わせて変化します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "요청이 많을수록 파형이 빨라집니다."
+            "value" : "파형은 투영 강도와 토큰 흐름에 따라 변합니다."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit mehr Anfragen schlägt die Spur schneller."
+            "value" : "Die Spur folgt der Projektionsstärke und dem Token-Fluss."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La traccia batte più veloce con più richieste."
+            "value" : "La traccia segue l'intensità della proiezione e il flusso di token."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Чем больше запросов, тем чаще пульс трассы."
+            "value" : "Трасса меняется вместе с силой проекции и потоком токенов."
           }
         }
       }

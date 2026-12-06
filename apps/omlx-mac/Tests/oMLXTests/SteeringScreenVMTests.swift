@@ -175,3 +175,85 @@ final class SteeringECGSourceTests: XCTestCase {
         )
     }
 }
+
+/// A trace that draws the same complex every beat reads as a loop, and one that
+/// snaps to a new complex every couple of seconds is the bug this replaced.
+/// These cases pin both: neighbouring beats differ, and the shape moves there
+/// gradually instead of jumping.
+final class SteeringECGWaveformTests: XCTestCase {
+
+    private let strength = 0.9
+    private let tokenLoad = 0.6
+    /// Samples per complex. Fine enough to land on the R peak (width ~0.007).
+    private let resolution = 400
+
+    private func complex(beatPhase: Double) -> [Double] {
+        (0..<resolution).map { step in
+            SteeringECGShape.sample(
+                phase: Double(step) / Double(resolution),
+                strength: strength,
+                beatPhase: beatPhase,
+                tokenLoad: tokenLoad
+            )
+        }
+    }
+
+    /// Beat `index` of a trace running at the fixed 1.2 s period.
+    private func beat(_ index: Int) -> [Double] {
+        complex(beatPhase: Double(index) * 2 * .pi)
+    }
+
+    private func difference(_ a: [Double], _ b: [Double]) -> Double {
+        zip(a, b).map { abs($0 - $1) }.max() ?? 0
+    }
+
+    func testConsecutiveBeatsDoNotRepeatTheSameComplex() {
+        let beats = (0..<6).map(beat)
+
+        for first in beats.indices {
+            for second in beats.indices where second > first {
+                XCTAssertGreaterThan(
+                    difference(beats[first], beats[second]), 0.05,
+                    "beats \(first) and \(second) draw the same complex"
+                )
+            }
+        }
+    }
+
+    func testTheComplexMovesContinuouslyBetweenBeats() {
+        // Six beats in hundredths of a radian: a shape that snapped on a poll
+        // would show up as a large gap here, while the real drift is a fraction
+        // of a percent.
+        let step = 0.01
+        var previous = complex(beatPhase: 0)
+        var largest = 0.0
+        for index in 1...3_769 {
+            let next = complex(beatPhase: Double(index) * step)
+            largest = max(largest, difference(previous, next))
+            previous = next
+        }
+
+        XCTAssertLessThan(largest, 0.05, "the complex snapped to a new shape between beats")
+    }
+
+    func testTheTraceDoesNotJumpWithinOneBeat() {
+        let beatPhase = 2 * Double.pi * 3
+        let step = 0.0005
+        var previous = SteeringECGShape.sample(
+            phase: 0, strength: strength, beatPhase: beatPhase, tokenLoad: tokenLoad
+        )
+        var largest = 0.0
+        for index in 1...2_000 {
+            let next = SteeringECGShape.sample(
+                phase: Double(index) * step,
+                strength: strength,
+                beatPhase: beatPhase,
+                tokenLoad: tokenLoad
+            )
+            largest = max(largest, abs(next - previous))
+            previous = next
+        }
+
+        XCTAssertLessThan(largest, 0.1, "the trace jumps between neighbouring samples")
+    }
+}

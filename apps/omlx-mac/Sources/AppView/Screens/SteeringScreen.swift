@@ -407,7 +407,7 @@ private struct SteeringWaveformSection: View {
                    defaultValue: "Signal",
                    comment: "Section header for the steering ECG waveform"),
             subtitle: String(localized: "steering.waveform.subtitle",
-                             defaultValue: "The trace beats faster as requests arrive.",
+                             defaultValue: "The trace shifts with the projection strength and the token flow.",
                              comment: "Subtitle for the steering ECG waveform")
         )
 
@@ -419,8 +419,51 @@ private struct SteeringWaveformSection: View {
     }
 }
 
-/// A scrolling PQRST trace. The color carries the state; the request rate
-/// drives the heart period.
+/// The PQRST shape as pure functions, so a test can compare one beat with the
+/// next without a view, a clock or a Canvas.
+enum SteeringECGShape {
+    /// One PQRST complex on 0...1.
+    ///
+    /// A real trace is never twice the same: the beat drifts left and right, the
+    /// T wave grows with the work being done, and a busy trace carries a fine
+    /// tremor. The shape here follows the load so the waveform reads as a
+    /// measurement rather than a looping animation.
+    static func sample(
+        phase: Double,
+        strength: Double,
+        beatPhase: Double,
+        tokenLoad: Double
+    ) -> Double {
+        let x = phase < 0 ? phase + 1 : phase
+        let loadFactor = min(max(tokenLoad, 0), 1)
+
+        // Every beat differs a little, the way breathing shifts both the timing
+        // and the amplitude of a real trace. All of it comes from the beat's own
+        // phase, so the chain stays continuous while no two complexes match.
+        let drift = sin(beatPhase * 0.7) * 0.012 * (0.4 + strength)
+        let rScale = 1.0 + sin(beatPhase * 1.3 + 0.6) * 0.055
+        let widthScale = 1.0 + sin(beatPhase * 0.9 + 2.2) * 0.13
+        let tScale = 1.0 + sin(beatPhase * 1.7 + 1.4) * 0.20
+
+        let P = bump(x, 0.16 + drift, 0.030 * widthScale) * 0.16
+        let Q = bump(x, 0.295 + drift, 0.007 * widthScale) * -0.14
+        let R = bump(x, 0.310 + drift, (0.007 + loadFactor * 0.002) * widthScale)
+            * (1.0 + loadFactor * 0.06) * rScale
+        let S = bump(x, 0.330 + drift, 0.009 * widthScale) * -0.26
+        // Repolarisation grows and widens as more tokens flow.
+        let T = bump(x, 0.520 + drift, (0.040 + loadFactor * 0.012) * widthScale)
+            * (0.20 + loadFactor * 0.07) * tScale
+        return P + Q + R + S + T
+    }
+
+    private static func bump(_ x: Double, _ center: Double, _ width: Double) -> Double {
+        let d = (x - center) / width
+        return exp(-d * d)
+    }
+}
+
+/// A scrolling PQRST trace. The color carries the state; the load sets the
+/// amplitude and how much each beat differs from the last.
 private struct SteeringECG: View {
     let phase: SteeringPhase
     var load = SteeringLoad()
@@ -463,27 +506,6 @@ private struct SteeringECG: View {
 
     // MARK: Waveform
 
-    /// One PQRST complex on 0...1.
-    ///
-    /// A real trace is never twice the same: the beat drifts left and right, the
-    /// T wave grows with the work being done, and a busy trace carries a fine
-    /// tremor. The shape here follows the load so the waveform reads as a
-    /// measurement rather than a looping animation.
-    private func sample(_ p: Double, strength: Double, jitter: Double) -> Double {
-        let x = p < 0 ? p + 1 : p
-        let strength = easedIntensity(at: Date().timeIntervalSinceReferenceDate)
-        let drift = jitter * 0.012 * (0.4 + strength)
-        let loadFactor = min(max(load.tokenLoad, 0), 1)
-
-        let P = bump(x, 0.16 + drift, 0.030) * 0.16
-        let Q = bump(x, 0.295 + drift, 0.007) * -0.14
-        let R = bump(x, 0.310 + drift, 0.007 + loadFactor * 0.002) * (1.0 + loadFactor * 0.06)
-        let S = bump(x, 0.330 + drift, 0.009) * -0.26
-        // Repolarisation grows and widens as more tokens flow.
-        let T = bump(x, 0.520 + drift, 0.040 + loadFactor * 0.012) * (0.20 + loadFactor * 0.07)
-        return P + Q + R + S + T
-    }
-
     /// Breathing: a slow wander of the whole baseline.
     private func baselineDrift(at time: Double, strength: Double) -> Double {
         let gain = 0.35 + strength * 1.2
@@ -525,11 +547,6 @@ private struct SteeringECG: View {
         return (high + fast) * gain * amount
     }
 
-    private func bump(_ x: Double, _ center: Double, _ width: Double) -> Double {
-        let d = (x - center) / width
-        return exp(-d * d)
-    }
-
     private var traceColor: Color {
         switch phase {
         case .ready:       return theme.greenDot
@@ -540,7 +557,7 @@ private struct SteeringECG: View {
 
     /// Two complexes across the width. Three made the paper scroll at nearly
     /// two screens a second, which reads as flicker rather than a trace.
-    private var beatsOnScreen: Double { 5.0 }
+    private var beatsOnScreen: Double { 3.5 }
 
     /// A failed connection breaks the trace instead of drawing a full complex.
     private var broken: Bool {
@@ -554,9 +571,10 @@ private struct SteeringECG: View {
         drawGrid(&context, size: size)
 
         let strength = easedIntensity(at: time)
-        // Continuous, so consecutive beats differ without the whole complex
-        // snapping to a new shape on every poll.
-        let jitter = sin(time * 0.37) * 0.6 + sin(time * 0.71 + 1.7) * 0.4
+        // Beat-to-beat variation like a real heart: the phase of the beat is the
+        // argument, so each complex differs from its neighbours while the whole
+        // chain stays continuous.
+        let beatPhase = time / load.period * 2 * Double.pi
         // The baseline wanders, so the mid line is time-dependent rather than fixed.
         let midY = size.height * (0.52 + baselineDrift(at: time, strength: strength))
         let amplitude = size.height * 0.34 * load.amplitude
@@ -573,7 +591,12 @@ private struct SteeringECG: View {
         var x = inset
         while x <= inset + width {
             let u = Double((x - inset) / width)
-            var value = sample(scrollPhase(u, time: time), strength: strength, jitter: jitter)
+            var value = SteeringECGShape.sample(
+                phase: scrollPhase(u, time: time),
+                strength: strength,
+                beatPhase: beatPhase,
+                tokenLoad: load.tokenLoad
+            )
             value += sensorNoise(at: time)
             value += tokenTremor(at: time * 3 + Double(u) * 17, strength: strength)
 
@@ -714,7 +737,6 @@ struct SteeringLoad: Equatable, Sendable {
     /// fine tremor a busy trace has.
     var tokenLoad: Double = 0
     /// Slight beat-to-beat irregularity, so no two complexes are identical.
-    var beatJitter: Double = 0
     /// 0...1, how much of the profile actually lands on this model. Zero means
     /// the filter runs but changes nothing, and the trace stays calm.
     var intensity: Double = 0
@@ -785,12 +807,14 @@ final class SteeringScreenVM {
     /// Projected forwards per second, which drives the heart rate.
     private(set) var forwardsPerSecond: Double = 0
     /// Changes once per poll so consecutive beats are never identical.
-    private(set) var beatJitter: Double = 0
     /// Previous intensity and when it last changed, for the easing.
     private var intensityFrom: Double = 0
     private var intensityChangedAt: TimeInterval = 0
     /// Last value handed to the view, so a change knows what it came from.
     private var currentIntensity: Double = 0
+    /// When a forward last actually ran, so an idle trace can settle down.
+    private var lastForwardAt: TimeInterval = 0
+    private var lastForwardCount: Int = 0
     private var errorAt: TimeInterval = 0
     @ObservationIgnored private var lastErrorCount = 0
     @ObservationIgnored private var errorPulseTask: Task<Void, Never>?
@@ -943,14 +967,26 @@ final class SteeringScreenVM {
         // Constant: a changing period would move the whole trace sideways the
         // moment it changed, because the position is time divided by the period.
         let period = 1.2
-        let amplitude = 0.7 + 1.15 * currentIntensity + 0.15 * streaming
+        // Work that stopped should not keep the trace at full violence: the
+        // intensity decays over a few seconds once forwards stop arriving.
+        let clock = Date().timeIntervalSinceReferenceDate
+        let idle = clock - lastForwardAt
+        // One decay factor for both parts: leaving the wander at full amplitude
+        // kept the trace lively long after the work stopped, which is the state
+        // this was meant to fix.
+        let alive = idle > 2.0 ? exp(-(idle - 2.0) / 5.0) : 1.0
+        let settled = currentIntensity * alive
+        // A slow wander keeps it alive between the two upper levels instead of
+        // pinning one number.
+        let wander = (sin(clock * 0.21) * 0.07 + sin(clock * 0.53 + 2.1) * 0.05) * alive
+        let intensity = min(1.0, max(0.18, settled + wander))
+        let amplitude = 0.7 + 1.15 * intensity + 0.15 * streaming
         var load = SteeringLoad()
         load.period = period
         load.amplitude = amplitude
         load.errorPulse = errorPulse
         load.tokenLoad = streaming
-        load.beatJitter = beatJitter
-        load.intensity = currentIntensity
+        load.intensity = intensity
         load.intensityFrom = intensityFrom
         load.intensityChangedAt = intensityChangedAt
         load.errorAt = errorAt
@@ -1185,8 +1221,10 @@ final class SteeringScreenVM {
                 forwardsPerSecond = Double(max(0, (next.stats?["steered_forwards"] ?? 0) - last.forwards)) / seconds
             }
         }
-        lastSample = (now, next.requests, servedTokens, next.stats?["steered_forwards"] ?? 0)
-        beatJitter = Double.random(in: -1...1)
+        let forwards = next.stats?["steered_forwards"] ?? 0
+        if forwards > lastForwardCount { lastForwardAt = now.timeIntervalSinceReferenceDate }
+        lastForwardCount = forwards
+        lastSample = (now, next.requests, servedTokens, forwards)
 
         // Ease the intensity: a jump between polls must not look like a glitch.
         // Eight layers reads as a full filter: a small model cannot reach 32,
