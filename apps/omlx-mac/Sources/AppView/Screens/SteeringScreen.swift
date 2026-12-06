@@ -95,6 +95,7 @@ private struct SteeringBaseModelSection: View {
 
     @Environment(AppServices.self) private var services
     @Environment(\.omlxTheme) private var theme
+    @State private var draftAlias = ""
 
     var body: some View {
         SectionHeader(
@@ -128,6 +129,34 @@ private struct SteeringBaseModelSection: View {
                 }
                 .labelsHidden()
                 .frame(maxWidth: 260)
+            }
+
+            Row(
+                label: String(localized: "steering.alias.label",
+                              defaultValue: "Alias",
+                              comment: "Row label for renaming the steering alias"),
+                sublabel: String(localized: "steering.alias.hint",
+                                 defaultValue: "The model id clients request. Renaming it breaks clients that still use the old name.",
+                                 comment: "Sublabel for the alias rename field"),
+                isLast: true
+            ) {
+                HStack(spacing: 8) {
+                    TextField(vm.status?.readyAliases.first ?? "", text: $draftAlias)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 200)
+                        .onAppear { draftAlias = vm.status?.readyAliases.first ?? "" }
+                    Button(String(localized: "steering.alias.save",
+                                  defaultValue: "Save",
+                                  comment: "Button that renames the steering alias")) {
+                        guard let current = vm.status?.readyAliases.first else { return }
+                        do {
+                            try vm.renameAlias(current, to: draftAlias)
+                        } catch {
+                            vm.lastError = error.localizedDescription
+                        }
+                    }
+                    .buttonStyle(.omlx(.normal, size: .small))
+                }
             }
         }
     }
@@ -612,6 +641,50 @@ final class SteeringScreenVM {
         }
     }
 
+    /// Where the profile files live, resolved the way the server does.
+    private(set) var profilesDir: URL = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "omlx-ecg-data/profiles")
+
+    private(set) var aliasToRename: String?
+
+    /// Rename a profile's alias. The file name and the `alias` field must agree,
+    /// so both change together; the server picks it up on the next start.
+    func renameAlias(_ old: String, to new: String) throws {
+        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.contains("/"), !name.contains(":") else {
+            throw AliasError.invalid
+        }
+        guard name != old else { return }
+        let source = profilesDir.appending(path: "\(old).json")
+        let target = profilesDir.appending(path: "\(name).json")
+        guard !FileManager.default.fileExists(atPath: target.path) else {
+            throw AliasError.exists
+        }
+        var object = try JSONSerialization.jsonObject(with: Data(contentsOf: source)) as? [String: Any] ?? [:]
+        object["alias"] = name
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: target)
+        try? FileManager.default.removeItem(at: source)
+        restartRequired = true
+        lastError = nil
+    }
+
+    enum AliasError: LocalizedError {
+        case invalid
+        case exists
+
+        var errorDescription: String? {
+            switch self {
+            case .invalid: return String(localized: "steering.alias.invalid",
+                                        defaultValue: "Alias cannot be empty or contain / or :.",
+                                        comment: "Alias rename validation")
+            case .exists: return String(localized: "steering.alias.exists",
+                                       defaultValue: "A profile with that name already exists.",
+                                       comment: "Alias rename conflict")
+            }
+        }
+    }
+
     func setBaseModel(_ next: String?, client: OMLXClient) async {
         do {
             _ = try await client.updateGlobalSettings(
@@ -657,6 +730,13 @@ final class SteeringScreenVM {
 
     /// The server reports the saved switch; the file is only the fallback for
     /// a stopped server, where there is no settings endpoint to ask.
+    private static func legacyProfilesDir() -> URL? {
+        let old = FileManager.default.homeDirectoryForCurrentUser.appending(path: "omlx-steer-data/profiles")
+        if FileManager.default.fileExists(atPath: old.path) { return old }
+        let current = FileManager.default.homeDirectoryForCurrentUser.appending(path: "omlx-ecg-data/profiles")
+        return FileManager.default.fileExists(atPath: current.path) ? current : nil
+    }
+
     /// Base model ids the server currently offers, for the alias target picker.
     private func loadModels(config: AppConfig) async {
         guard let url = AppConfig.httpURL(
@@ -678,6 +758,11 @@ final class SteeringScreenVM {
             let settings = try await services.client.getGlobalSettings()
             enabled = settings.steering?.enabled ?? false
             baseModel = settings.steering?.baseModel
+            if let dir = settings.steering?.profilesDir, !dir.isEmpty {
+                profilesDir = URL(fileURLWithPath: (dir as NSString).expandingTildeInPath)
+            } else if let legacy = Self.legacyProfilesDir() {
+                profilesDir = legacy
+            }
         } catch {
             do {
                 enabled = try AppConfig.steeringEnabled(basePath: services.config.basePath)
