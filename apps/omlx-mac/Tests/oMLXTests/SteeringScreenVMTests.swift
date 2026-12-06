@@ -148,3 +148,30 @@ final class SteeringScreenVMTests: XCTestCase {
         XCTAssertNil(SteeringScreenVM.effectiveBaseModel(status: status, alias: nil))
     }
 }
+
+/// A Canvas with an empty body compiles and renders nothing, which once blanked
+/// the trace for four rounds while every other check stayed green. Reading the
+/// source is the cheapest way to keep that from coming back.
+final class SteeringECGSourceTests: XCTestCase {
+
+    func testTheCanvasBodyStillCallsDraw() throws {
+        let source = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()   // oMLXTests
+            .deletingLastPathComponent()   // Tests
+            .deletingLastPathComponent()   // omlx-mac
+            .appending(path: "Sources/AppView/Screens/SteeringScreen.swift")
+        let exists = FileManager.default.fileExists(atPath: source.path)
+        XCTAssertTrue(exists, "cannot read \(source.path)")
+        let text = try String(contentsOf: source, encoding: .utf8)
+
+        guard let start = text.range(of: "Canvas { context, size in") else {
+            XCTFail("the ECG Canvas is gone")
+            return
+        }
+        let body = String(text[start.upperBound...].prefix(400))
+        XCTAssertTrue(
+            body.contains("draw("),
+            "the Canvas body must call draw; an empty closure compiles and renders nothing"
+        )
+    }
+}
