@@ -68,8 +68,11 @@ def event(name: str, **fields) -> None:
             logger.debug("steering: log write failed: %s", exc)
 
 
-def count(key: str, n: int = 1) -> None:
+def count(key: str, n: int = 1, *, alias: str | None = None) -> None:
+    """Add to a counter, optionally scoped to one alias with ``key@alias``."""
     with _lock:
+        if alias:
+            key = f"{key}@{alias}"
         _stats[key] = _stats.get(key, 0) + n
 
 

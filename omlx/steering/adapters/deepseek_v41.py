@@ -259,8 +259,15 @@ def install(modules) -> None:
         n_tokens = int(input_ids.size)
         if R.PHASE.get() == "prefill":
             obs.count("prompt_tokens", n_tokens)
+            # The batch carries prompt tokens for every row; attribute each
+            # alias its share so the app can show per-model usage.
+            per_row = n_tokens // max(len(rows), 1)
+            for name, count in _alias_rows(rows).items():
+                obs.count("prompt_tokens", per_row * count, alias=name)
         else:
             obs.count("generated_tokens", n_tokens)
+            for name, count in _alias_rows(rows).items():
+                obs.count("generated_tokens", count, alias=name)
         if not getattr(self, "_steer_engram_ids", False):
             for i, layer in enumerate(self.layers):
                 if "engram" in layer:
@@ -388,3 +395,12 @@ def _finish_capture(st: _Forward, out, vocab: int) -> None:
         tmp = target.with_name(target.stem + ".tmp.npz")
         mx.savez(str(tmp), **record)
         tmp.replace(target)
+
+
+def _alias_rows(profiles) -> dict[str, int]:
+    """How many rows of this batch each alias owns."""
+    out: dict[str, int] = {}
+    for profile in profiles:
+        if profile is not None:
+            out[profile.alias] = out.get(profile.alias, 0) + 1
+    return out

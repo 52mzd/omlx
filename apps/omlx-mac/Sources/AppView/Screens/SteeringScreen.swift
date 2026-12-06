@@ -327,6 +327,20 @@ private struct SteeringMetricsSection: View {
                               defaultValue: "Steered Forwards",
                               comment: "Row label for the steered-forward counter"),
                 value: vm.steeredForwards.formatted(),
+                isLast: false
+            )
+            MetricRow(
+                label: String(localized: "steering.metrics.alias_generated",
+                              defaultValue: "Tokens Generated (this model)",
+                              comment: "Row label for tokens generated through the served alias"),
+                value: vm.aliasGeneratedTokens.formatted(),
+                isLast: false
+            )
+            MetricRow(
+                label: String(localized: "steering.metrics.alias_prompt",
+                              defaultValue: "Prompt Tokens (this model)",
+                              comment: "Row label for prompt tokens consumed by the served alias"),
+                value: vm.aliasPromptTokens.formatted(),
                 isLast: true
             )
         }
@@ -409,14 +423,36 @@ private struct SteeringECG: View {
     // MARK: Waveform
 
     /// One PQRST complex on 0...1.
+    ///
+    /// A real trace is never twice the same: the beat drifts left and right, the
+    /// T wave grows with the work being done, and a busy trace carries a fine
+    /// tremor. The shape here follows the load so the waveform reads as a
+    /// measurement rather than a looping animation.
     private func sample(_ p: Double) -> Double {
         let x = p < 0 ? p + 1 : p
-        let P = bump(x, 0.16, 0.030) * 0.16
-        let Q = bump(x, 0.295, 0.007) * -0.14
-        let R = bump(x, 0.310, 0.007) * 1.00
-        let S = bump(x, 0.330, 0.009) * -0.26
-        let T = bump(x, 0.520, 0.045) * 0.30
+        let drift = load.beatJitter * 0.012
+        let loadFactor = min(max(load.tokenLoad, 0), 1)
+
+        let P = bump(x, 0.16 + drift, 0.030) * 0.16
+        let Q = bump(x, 0.295 + drift, 0.007) * -0.14
+        let R = bump(x, 0.310 + drift, 0.007 + loadFactor * 0.002) * (1.0 + loadFactor * 0.06)
+        let S = bump(x, 0.330 + drift, 0.009) * -0.26
+        // Repolarisation grows and widens as more tokens flow.
+        let T = bump(x, 0.520 + drift, 0.045 + loadFactor * 0.020) * (0.30 + loadFactor * 0.22)
         return P + Q + R + S + T
+    }
+
+    /// Breathing: a slow wander of the whole baseline.
+    private func baselineDrift(at time: Double) -> Double {
+        sin(time * 0.9) * 0.012 + sin(time * 0.37 + 1.1) * 0.008
+    }
+
+    /// Fine tremor while tokens stream, gone when idle.
+    private func tokenTremor(at time: Double) -> Double {
+        let amount = min(max(load.tokenLoad, 0), 1)
+        guard amount > 0.01 else { return 0 }
+        let high = sin(time * 91) * 0.55 + sin(time * 137 + 0.7) * 0.45
+        return high * 0.010 * amount
     }
 
     private func bump(_ x: Double, _ center: Double, _ width: Double) -> Double {
@@ -447,7 +483,8 @@ private struct SteeringECG: View {
     private func draw(_ context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
         drawGrid(&context, size: size)
 
-        let midY = size.height * 0.52
+        // The baseline wanders, so the mid line is time-dependent rather than fixed.
+        let midY = size.height * (0.52 + baselineDrift(at: time))
         let amplitude = size.height * 0.34 * load.amplitude
         let inset: CGFloat = 6
         let width = size.width - inset * 2
@@ -463,6 +500,7 @@ private struct SteeringECG: View {
         while x <= inset + width {
             let u = Double((x - inset) / width)
             var value = sample(scrollPhase(u, time: time))
+            value += tokenTremor(at: time * 3 + Double(u) * 17)
 
             if broken && u > 0.62 && u < 0.70 {
                 value = 0
@@ -596,6 +634,11 @@ struct SteeringLoad: Equatable, Sendable {
     var period: Double = 1.6
     var amplitude: Double = 1.0
     var errorPulse: Bool = false
+    /// 0...1, how fast tokens are arriving. Widens the T wave and adds the
+    /// fine tremor a busy trace has.
+    var tokenLoad: Double = 0
+    /// Slight beat-to-beat irregularity, so no two complexes are identical.
+    var beatJitter: Double = 0
 }
 
 @MainActor
@@ -617,7 +660,11 @@ final class SteeringScreenVM {
     private(set) var errorPulse = false
     var lastError: String?
 
-    @ObservationIgnored private var lastSample: (time: Date, requests: Int)?
+    @ObservationIgnored private var lastSample: (time: Date, requests: Int, tokens: Int)?
+    /// Tokens per second through the served alias, for the waveform.
+    private(set) var tokensPerSecond: Double = 0
+    /// Changes once per poll so consecutive beats are never identical.
+    private(set) var beatJitter: Double = 0
     @ObservationIgnored private var lastErrorCount = 0
     @ObservationIgnored private var errorPulseTask: Task<Void, Never>?
     /// Profile names listed from `profilesDir`, keyed by that folder.
@@ -704,6 +751,18 @@ final class SteeringScreenVM {
     var requests: Int { status?.stats?["requests"] ?? 0 }
     var steeredForwards: Int { status?.stats?["steered_forwards"] ?? 0 }
 
+    /// Tokens the server attributed to the alias currently being served. The
+    /// adapter records them under `generated_tokens@<alias>`.
+    var aliasGeneratedTokens: Int {
+        guard let alias = status?.readyAliases.first else { return 0 }
+        return status?.stats?["generated_tokens@\(alias)"] ?? 0
+    }
+
+    var aliasPromptTokens: Int {
+        guard let alias = status?.readyAliases.first else { return 0 }
+        return status?.stats?["prompt_tokens@\(alias)"] ?? 0
+    }
+
     var aliasSummary: String {
         guard let status else { return "—" }
         let ready = status.readyAliases
@@ -718,10 +777,14 @@ final class SteeringScreenVM {
     /// requests per minute) beats every 0.45 s.
     var load: SteeringLoad {
         let busy = min(1, max(0, requestsPerMinute / 60))
+        // 40 tokens/s reads as fully busy; below that the tremor fades out.
+        let streaming = min(1, max(0, tokensPerSecond / 40))
         return SteeringLoad(
             period: 1.6 - (1.6 - 0.45) * busy,
             amplitude: 0.9 + 0.25 * busy,
-            errorPulse: errorPulse
+            errorPulse: errorPulse,
+            tokenLoad: streaming,
+            beatJitter: beatJitter
         )
     }
 
@@ -748,6 +811,7 @@ final class SteeringScreenVM {
             status = nil
             requestsPerMinute = 0
             lastSample = nil
+            tokensPerSecond = 0
             lastErrorCount = 0
             phase = .inactive(String(localized: "steering.phase.disabled",
                                      defaultValue: "The server has not loaded steering. Turn it on above, then restart the server.",
@@ -756,6 +820,7 @@ final class SteeringScreenVM {
             status = nil
             requestsPerMinute = 0
             lastSample = nil
+            tokensPerSecond = 0
             lastErrorCount = 0
             phase = .unreachable(error.omlxDescription)
         }
@@ -936,14 +1001,18 @@ final class SteeringScreenVM {
 
     private func apply(_ next: SteeringStatusDTO) {
         let now = Date()
+        let servedTokens = next.readyAliases.first
+            .flatMap { next.stats?["generated_tokens@\($0)"] } ?? 0
         if let last = lastSample {
             let seconds = now.timeIntervalSince(last.time)
             if seconds >= 0.5 {
                 let requests = max(0, next.requests - last.requests)
                 requestsPerMinute = Double(requests) / seconds * 60
+                tokensPerSecond = Double(max(0, servedTokens - last.tokens)) / seconds
             }
         }
-        lastSample = (now, next.requests)
+        lastSample = (now, next.requests, servedTokens)
+        beatJitter = Double.random(in: -1...1)
 
         let errors = next.stats?["errors"] ?? 0
         if errors > lastErrorCount { pulseError() }
