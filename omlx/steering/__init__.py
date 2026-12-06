@@ -62,17 +62,17 @@ class State:
         self.required: dict[str, set[str]] = {}
 
     def ready(self, model_type) -> bool:
-        if self.failed:
-            return False
-        need = self.required.get(model_type or "", None)
-        if need is None:
-            self.reason = f"no steering adapter for model type {model_type!r}"
-            return False
-        missing = need - self.patched
-        if missing:
-            self.reason = "model code not loaded yet"
-            return False
-        return True
+        with self._lock:
+            if self.failed:
+                return False
+            need = self.required.get(model_type or "", None)
+            if need is None:
+                self.reason = f"no steering adapter for model type {model_type!r}"
+                return False
+            if need - self.patched:
+                self.reason = "model code not loaded yet"
+                return False
+            return True
 
 
     def base_for(self, raw: dict) -> str:

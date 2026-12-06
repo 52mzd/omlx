@@ -13,16 +13,12 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import logging
-import os
 import threading
 from collections import OrderedDict
 from collections.abc import Sequence
 from typing import Any
 
 from . import observability as obs
-
-logger = logging.getLogger("omlx.steering")
 
 # Effective profile of the HTTP request being handled (None = stock).
 REQUEST_PROFILE: contextvars.ContextVar = contextvars.ContextVar("omlx_steer_request", default=None)
@@ -135,26 +131,6 @@ def resolve(n_rows: int, *, draft: bool = False) -> tuple:
         return rows
     if draft:
         obs.count("ambiguous_draft")
-        _debug_once("draft", n_rows, len(rows))
         return (None,) * n_rows
     obs.count("ambiguous_main")
-    _debug_once("main", n_rows, len(rows))
     raise AmbiguousRows(f"forward has {n_rows} rows but its scope lists {len(rows)} mixed profiles")
-
-
-_DEBUG = os.environ.get("OMLX_STEER_DEBUG") == "1"
-_seen_debug: set = set()
-
-
-def _debug_once(kind, n_rows, n_scope):
-    if not _DEBUG:
-        return
-    import traceback
-
-    key = (kind, n_rows, n_scope, tuple(f.name for f in traceback.extract_stack(limit=12)))
-    with _lock:
-        if key in _seen_debug:
-            return
-        _seen_debug.add(key)
-    logger.warning("steering: ambiguous %s forward rows=%d scope=%d\n%s", kind, n_rows, n_scope,
-                   "".join(traceback.format_stack(limit=12)))

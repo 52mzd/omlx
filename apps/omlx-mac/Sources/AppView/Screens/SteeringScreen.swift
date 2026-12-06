@@ -107,12 +107,15 @@ private struct SteeringBaseModelSection: View {
         return names.first
     }
 
-    /// The row says which model is really used while no override is saved.
+    /// The row says which model the server really serves the alias with.
     private var baseModelHint: String {
         let hint = String(localized: "steering.base_model.hint",
                           defaultValue: "The server suggests one; pick a different checkpoint to override it.",
                           comment: "Sublabel for the alias target picker")
-        guard vm.savedBaseModel == nil, let model = vm.displayBaseModel else { return hint }
+        guard vm.savedBaseModel == nil,
+              let alias = targetAlias,
+              let model = SteeringScreenVM.effectiveBaseModel(status: vm.status, alias: alias)
+        else { return hint }
         let template = String(localized: "steering.base_model.following",
                               defaultValue: "Follows the profile: %@",
                               comment: "Alias target sublabel when no override is saved; placeholder is the model the profile names")
@@ -639,8 +642,12 @@ final class SteeringScreenVM {
     /// Picker rows: the choices above, plus the saved target when the server
     /// no longer lists that model. The saved value must stay visible.
     var baseModelChoices: [String] {
-        var ids = baseModelOptions
-        if let saved = savedBaseModel, !ids.contains(saved) { ids.insert(saved, at: 0) }
+        Self.baseModelChoices(options: baseModelOptions, saved: savedBaseModel)
+    }
+
+    static func baseModelChoices(options: [String], saved: String?) -> [String] {
+        var ids = options
+        if let saved, !ids.contains(saved) { ids.insert(saved, at: 0) }
         return ids
     }
 
@@ -685,11 +692,13 @@ final class SteeringScreenVM {
         baseModelOptions.min { Self.rank($0) < Self.rank($1) }
     }
 
-    /// What the alias resolves to right now: the saved target, else the
-    /// recommendation. The picker binds `savedBaseModel` alone, so the
-    /// "follow the profile" row stays selectable.
-    var displayBaseModel: String? {
-        savedBaseModel ?? recommendedBaseModel
+    /// The model the running server serves `alias` with, read from the status
+    /// payload: the saved override when there is one, else the profile's own
+    /// `base_model`. The recommendation above is only a guess about what it
+    /// should be.
+    static func effectiveBaseModel(status: SteeringStatusDTO?, alias: String?) -> String? {
+        guard let alias else { return nil }
+        return status?.aliases?[alias]?.baseModel
     }
 
     var requests: Int { status?.stats?["requests"] ?? 0 }

@@ -2,9 +2,10 @@
 """Steering policy checks ported from the out-of-tree probe.
 
 The old probe drove a live server, so it could not run as a unit test. These
-cases keep the assertions that need no model and drive the middleware directly.
-Batch row isolation needs the tiny checkpoint, so it stays with the model-hook
-probe, which loads a real model.
+cases keep the assertions that need no model and drive the middleware directly;
+they run in the default suite.
+Batch row isolation needs the tiny checkpoint and lives in
+``test_steering_model_hooks.py`` (marked slow).
 """
 
 import importlib
@@ -15,7 +16,7 @@ import pytest
 from omlx.steering import State
 from omlx.steering.middleware import SteerMiddleware
 from omlx.steering.profiles import ProfileStore
-from tests.test_steering import _Downstream, _drive, _http  # noqa: F401
+from tests.test_steering import _Downstream, _drive, _http
 
 
 @pytest.fixture
@@ -43,8 +44,6 @@ def steering(profiles):
         return state, app, SteerMiddleware(app, state=state)
 
     return build
-
-pytestmark = pytest.mark.integration
 
 
 def test_override_on_a_stock_model_answers_400(steering):

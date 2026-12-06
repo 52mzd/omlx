@@ -138,7 +138,9 @@ def patch_scheduler(mod) -> None:
         if not steered:
             return orig_packed(self, plans)
         # Packed rows share one sequence, so their profiles cannot be told
-        # apart. Exclude them from later packs and run this round as chunks.
+        # apart. Exclude them from later packs and run this round as chunks:
+        # stock rows in the same round lose the packed throughput too, which
+        # costs speed but not correctness.
         for request in steered:
             request.packed_prefill_excluded = True
         for plan in plans:

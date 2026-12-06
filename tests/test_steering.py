@@ -4,6 +4,7 @@
 import asyncio
 import importlib
 import json
+import sys
 import types
 from pathlib import Path
 
@@ -283,6 +284,45 @@ def test_base_for_prefers_the_saved_override(profiles):
 
     state.base_model_override = "from-settings"
     assert state.base_for(raw) == "from-settings"
+
+
+def test_install_applies_the_saved_base_model_to_the_request(tmp_path, monkeypatch):
+    """The app's saved target reaches the model field through install."""
+    steering = importlib.import_module("omlx.steering")
+    observability = importlib.import_module("omlx.steering.observability")
+    monkeypatch.setattr(observability, "event", lambda *args, **kwargs: None)
+    monkeypatch.setattr(steering, "STATE", None)
+    monkeypatch.setattr(sys, "meta_path", list(sys.meta_path))
+    adapter = {
+        "trigger": "tests.unused_steering_trigger",
+        "modules": [],
+        "pins": {},
+        "install": lambda modules: None,
+        "model_type": "tiny",
+    }
+    monkeypatch.setattr(steering, "_plan", lambda: ({}, adapter))
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    (profiles / "tiny-ecg.json").write_text(
+        json.dumps({"base_model": "from-profile", "model_type": "tiny"})
+    )
+
+    state = steering.install(
+        profiles_dir=profiles, base_model="from-settings", app=_FakeApp()
+    )
+
+    assert state.base_model_override == "from-settings"
+    downstream = _Downstream()
+    middleware = SteerMiddleware(downstream, state=state)
+    outgoing = _drive(
+        middleware,
+        _http("/v1/chat/completions"),
+        json.dumps({"model": "tiny-ecg", "messages": []}).encode(),
+    )
+
+    assert outgoing[0]["status"] == 200
+    _, request = downstream.calls[0]
+    assert json.loads(request["body"])["model"] == "from-settings"
 
 
 def test_alias_without_a_base_model_answers_400_instead_of_forwarding_null(steering):

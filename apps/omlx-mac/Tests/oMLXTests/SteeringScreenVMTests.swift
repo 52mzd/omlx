@@ -83,6 +83,20 @@ final class SteeringScreenVMTests: XCTestCase {
         XCTAssertEqual(files, ["one.json"])
     }
 
+    func testRenameRollsBackTheTargetWhenTheSourceCannotBeRemoved() throws {
+        let dir = try makeProfileDirectory(["one"])
+        let source = dir.appending(path: "one.json")
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: source.path)
+        defer {
+            try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: source.path)
+        }
+
+        XCTAssertThrowsError(try SteeringScreenVM.renameProfile(in: dir, from: "one", to: "two"))
+
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+        XCTAssertEqual(files, ["one.json"])
+    }
+
     func testRankFavoursAnOriginalDeepSeekCheckpoint() {
         XCTAssertEqual(SteeringScreenVM.rank("DeepSeek-V4.1-Flash"), 0)
         XCTAssertEqual(SteeringScreenVM.rank("DeepSeek-V4.1-Flash-abliterated"), 1)
@@ -98,5 +112,39 @@ final class SteeringScreenVMTests: XCTestCase {
             options,
             ["DeepSeek-V4.1-Flash", "DeepSeek-V4.1-abliterated", "Qwen3-27B"]
         )
+    }
+
+    func testBaseModelChoicesKeepASavedTargetTheServerNoLongerLists() {
+        XCTAssertEqual(
+            SteeringScreenVM.baseModelChoices(
+                options: ["DeepSeek-V4.1-Flash"], saved: "retired-checkpoint"
+            ),
+            ["retired-checkpoint", "DeepSeek-V4.1-Flash"]
+        )
+        XCTAssertEqual(
+            SteeringScreenVM.baseModelChoices(
+                options: ["DeepSeek-V4.1-Flash"], saved: "DeepSeek-V4.1-Flash"
+            ),
+            ["DeepSeek-V4.1-Flash"]
+        )
+        XCTAssertEqual(
+            SteeringScreenVM.baseModelChoices(options: [], saved: nil),
+            []
+        )
+    }
+
+    func testEffectiveBaseModelComesFromTheServerPayload() throws {
+        let body = #"{"aliases": {"tiny-ecg": {"base_model": "from-profile"}}}"#
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let status = try decoder.decode(SteeringStatusDTO.self, from: Data(body.utf8))
+
+        XCTAssertEqual(
+            SteeringScreenVM.effectiveBaseModel(status: status, alias: "tiny-ecg"),
+            "from-profile"
+        )
+        XCTAssertNil(SteeringScreenVM.effectiveBaseModel(status: status, alias: "missing"))
+        XCTAssertNil(SteeringScreenVM.effectiveBaseModel(status: nil, alias: "tiny-ecg"))
+        XCTAssertNil(SteeringScreenVM.effectiveBaseModel(status: status, alias: nil))
     }
 }
