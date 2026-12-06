@@ -431,11 +431,22 @@ private struct SteeringECG: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.omlxTheme) private var theme
+    /// Phase accumulated over time. Integrating the advance keeps the trace
+    /// moving when the heart period changes; `time / period` jumps the moment
+    /// the period does.
+    @State private var scrollAccum: Double = 0
+    @State private var lastTick: TimeInterval = 0
 
     var body: some View {
         TimelineView(.animation(minimumInterval: frameInterval, paused: !animates)) { timeline in
+            let now = timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
-                draw(&context, size: size, time: timeline.date.timeIntervalSinceReferenceDate)
+            }
+            .onChange(of: timeline.date) { _, date in
+                let tick = date.timeIntervalSinceReferenceDate
+                guard !reduceMotion, lastTick > 0 else { lastTick = tick; return }
+                scrollAccum += min(0.1, tick - lastTick) / max(0.2, load.period)
+                lastTick = tick
             }
         }
         .frame(height: 160)
@@ -465,10 +476,10 @@ private struct SteeringECG: View {
     /// T wave grows with the work being done, and a busy trace carries a fine
     /// tremor. The shape here follows the load so the waveform reads as a
     /// measurement rather than a looping animation.
-    private func sample(_ p: Double, strength: Double) -> Double {
+    private func sample(_ p: Double, strength: Double, jitter: Double) -> Double {
         let x = p < 0 ? p + 1 : p
         let strength = easedIntensity(at: Date().timeIntervalSinceReferenceDate)
-        let drift = load.beatJitter * 0.012 * (0.4 + strength)
+        let drift = jitter * 0.012 * (0.4 + strength)
         let loadFactor = min(max(load.tokenLoad, 0), 1)
 
         let P = bump(x, 0.16 + drift, 0.030) * 0.16
@@ -546,10 +557,13 @@ private struct SteeringECG: View {
 
     // MARK: Drawing
 
-    private func draw(_ context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+    private func draw(_ context: inout GraphicsContext, size: CGSize, time: TimeInterval, scroll: Double) {
         drawGrid(&context, size: size)
 
         let strength = easedIntensity(at: time)
+        // Continuous, so consecutive beats differ without the whole complex
+        // snapping to a new shape on every poll.
+        let jitter = sin(time * 0.37) * 0.6 + sin(time * 0.71 + 1.7) * 0.4
         // The baseline wanders, so the mid line is time-dependent rather than fixed.
         let midY = size.height * (0.52 + baselineDrift(at: time, strength: strength))
         let amplitude = size.height * 0.34 * load.amplitude
@@ -566,7 +580,7 @@ private struct SteeringECG: View {
         var x = inset
         while x <= inset + width {
             let u = Double((x - inset) / width)
-            var value = sample(scrollPhase(u, time: time), strength: strength)
+            var value = sample(scrollPhase(u, scroll: scroll), strength: strength, jitter: jitter)
             value += sensorNoise(at: time)
             value += tokenTremor(at: time * 3 + Double(u) * 17, strength: strength)
 
@@ -624,12 +638,8 @@ private struct SteeringECG: View {
         }
     }
 
-    private func scrollPhase(_ u: Double, time: TimeInterval) -> Double {
-        guard !reduceMotion else {
-            let fixed = u * beatsOnScreen
-            return fixed - floor(fixed)
-        }
-        let raw = time / load.period - u * beatsOnScreen
+    private func scrollPhase(_ u: Double, scroll: Double) -> Double {
+        let raw = scroll - u * beatsOnScreen
         return raw - floor(raw)
     }
 
@@ -1173,7 +1183,9 @@ final class SteeringScreenVM {
         beatJitter = Double.random(in: -1...1)
 
         // Ease the intensity: a jump between polls must not look like a glitch.
-        let reach = min(1, max(0, layersPerForward / 32))
+        // Eight layers reads as a full filter: a small model cannot reach 32,
+        // and scaling by a large model's depth would leave every trace flat.
+        let reach = min(1, max(0, layersPerForward / 8))
         if abs(reach - currentIntensity) > 0.04 {
             intensityFrom = currentIntensity
             intensityChangedAt = now.timeIntervalSinceReferenceDate
