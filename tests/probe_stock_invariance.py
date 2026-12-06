@@ -115,7 +115,7 @@ def main() -> int:
     parser.add_argument("model_dir", type=Path)
     parser.add_argument("--model-id", default=None, help="base model id; default: first in /v1/models")
     parser.add_argument("--alias", default="deepseek-unlocked")
-    parser.add_argument("--profiles", type=Path, default=Path.home() / "omlx-steer-data/profiles")
+    parser.add_argument("--profiles", type=Path, default=Path.home() / "omlx-ecg-data/profiles")
     parser.add_argument("--app", type=Path, default=APP, help="app bundle to run (default: this checkout's build)")
     args = parser.parse_args()
 

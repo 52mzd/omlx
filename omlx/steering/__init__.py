@@ -92,7 +92,7 @@ class State:
         # Only complain about the model when a profile exists to be let down by it.
         # With no profiles at all the actionable problem is the folder, not the model.
         if not aliases:
-            reason = "no steering profiles found in %s" % self.store.root
+            reason = f"no steering profiles found in {self.store.root}"
             reason_kind, reason_param = "no_profiles", str(self.store.root)
         elif any(entry["ready"] for entry in aliases.values()):
             reason = None

@@ -54,9 +54,9 @@ def test_install_expands_home_and_attaches_middleware_on_failure(
     monkeypatch.setattr(steering, "STATE", None)
     app = _FakeApp()
 
-    state = steering.install(profiles_dir="~/omlx-steer-test/profiles", app=app)
+    state = steering.install(profiles_dir="~/omlx-ecg-test/profiles", app=app)
 
-    expected = Path("~/omlx-steer-test/profiles").expanduser()
+    expected = Path("~/omlx-ecg-test/profiles").expanduser()
     assert state.store.root == expected
     assert expected.is_absolute()
     assert "pins" in state.failed

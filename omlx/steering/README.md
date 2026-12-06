@@ -17,13 +17,13 @@ Off by default; with it off the server behaves exactly as stock.
 {
   "steering": {
     "enabled": true,
-    "profiles_dir": "~/omlx-steer-data/profiles",
+    "profiles_dir": "~/omlx-ecg-data/profiles",
     "sweep_enabled": false
   }
 }
 ```
 
-`profiles_dir` defaults to `~/omlx-steer-data/profiles`. A profile is a JSON file
+`profiles_dir` defaults to `~/omlx-ecg-data/profiles`. A profile is a JSON file
 in that directory:
 
 ```json
@@ -58,11 +58,11 @@ Steered responses carry `X-Omlx-Steer: <alias>@<sha>`; stock requests do not.
 * Steering is per batch row, never a global flag; a stock row inside a mixed
   batch is identical to the same row in an all-stock batch.
 * The profile is part of the prefix / SSD cache key.
-* `GET /v1/omlx-steer/status` reports patch state, alias readiness and counters.
+* `GET /v1/omlx-ecg/status` reports patch state, alias readiness and counters.
 
 ## Debugging
 
-Structured events go to `~/omlx-steer-data/logs/steer.jsonl`
+Structured events go to `~/omlx-ecg-data/logs/steer.jsonl`
 (`OMLX_STEER_LOG_DIR` overrides, `OMLX_STEER_LOG=0` disables).
 A module whose source hash no longer matches `pins.json` stays unpatched and
 shows up in `failed` on the status route.

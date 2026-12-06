@@ -192,7 +192,7 @@ def install(modules) -> None:
             return orig_engram_call(self, h, ids, image_mask, verify)
         layer = getattr(self, "_steer_layer", None)
         if layer is None:
-            raise RuntimeError("omlx-steer: Engram layer id unknown")
+            raise RuntimeError("steering: Engram layer id unknown")
         return _engram_call(self, h, ids, image_mask, verify, lambda v: _apply(st, layer, v, "engram"))
 
     engram_mod.Engram.__call__ = engram_call
@@ -340,7 +340,7 @@ def _make_engram_call(engram_mod):
         if inverse is not None:
             kv = kv[mx.array(inverse, dtype=mx.int32)]
         key, value = mx.split(kv, [c.dim * c.hc_mult], axis=-1)
-        value = proj(value)  # omlx-steer: the only change
+        value = proj(value)  # steering: the only change
         key = key.astype(mx.float32).reshape(*h.shape)
         x = h.astype(mx.float32)
         inv = mx.rsqrt(mx.mean(x * x, -1) + c.norm_eps) * mx.rsqrt(mx.mean(key * key, -1) + c.norm_eps)

@@ -137,7 +137,7 @@ def patch_scheduler(mod) -> None:
         profiles = tuple(_profile(p.state.request) for p in plans)
         if any(p is not None for p in profiles):
             # Packed rows share one sequence; their rows cannot be told apart.
-            raise RuntimeError("omlx-steer: packed prefill of steered requests is unsupported")
+            raise RuntimeError("steering: packed prefill of steered requests is unsupported")
         return orig_packed(self, plans)
 
     S._forward_prefill_chunk = _forward_prefill_chunk
