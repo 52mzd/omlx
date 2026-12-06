@@ -131,7 +131,7 @@ private struct SteeringBaseModelSection: View {
                     }
                 }
                 .labelsHidden()
-                .frame(maxWidth: 260)
+                .frame(width: 240, alignment: .trailing)
             }
 
             Row(

@@ -63218,49 +63218,49 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Which loaded checkpoint the alias resolves to. Pick the model you actually serve to avoid steering the wrong one."
+            "value" : "Which loaded checkpoint the alias stands for. Pick the model you actually serve, or the steering lands on the wrong one."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "别名指向哪个已加载的模型。选成你实际在用的那个，避免投影作用到错误的模型上。"
+            "value" : "别名代表哪个已加载的模型。选成你实际在跑的那个，否则投影会作用到错误的模型上。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "別名指向哪個已載入的模型。選成你實際在用的那個，避免投影作用到錯誤的模型上。"
+            "value" : "別名代表哪個已載入的模型。選成你實際在跑的那個，否則投影會作用到錯誤的模型上。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エイリアスが指す読み込み済みモデル。実際に使うモデルを選ぶと、誤ったモデルへの適用を防げます。"
+            "value" : "エイリアスがどの読み込み済みモデルを表すか。実際に動かしているモデルを選ばないと、投影が誤ったモデルに適用されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "별칭이 가리킬 로드된 모델입니다. 실제로 사용하는 모델을 선택하면 잘못된 모델에 적용되는 것을 막을 수 있습니다."
+            "value" : "별칭이 어떤 로드된 모델을 나타내는지입니다. 실제로 실행 중인 모델을 선택하지 않으면 잘못된 모델에 적용됩니다."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Welches geladene Modell der Alias verwendet. Wähle das tatsächlich genutzte, damit die Steuerung nicht am falschen Modell wirkt."
+            "value" : "Welches geladene Modell der Alias vertritt. Wähle das tatsächlich genutzte, sonst landet die Steuerung am falschen Modell."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quale modello caricato usa l'alias. Scegli quello che servi davvero per non applicare lo steering a quello sbagliato."
+            "value" : "Quale modello caricato rappresenta l'alias. Scegli quello che servi davvero, altrimenti lo steering finisce su quello sbagliato."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Какую загруженную модель использует псевдоним. Выберите ту, которую действительно обслуживаете, чтобы стиринг не попал не в ту модель."
+            "value" : "Какую загруженную модель обозначает псевдоним. Выберите ту, что действительно работает, иначе стиринг попадёт не туда."
           }
         }
       }
@@ -63271,49 +63271,49 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alias Target"
+            "value" : "Target Model"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "别名目标"
+            "value" : "目标模型"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "別名目標"
+            "value" : "目標模型"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "エイリアスの対象"
+            "value" : "対象モデル"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "별칭 대상"
+            "value" : "대상 모델"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alias-Ziel"
+            "value" : "Zielmodell"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Destinazione alias"
+            "value" : "Modello di destinazione"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Цель псевдонима"
+            "value" : "Целевая модель"
           }
         }
       }
