@@ -575,10 +575,16 @@ final class SteeringScreenVM {
     /// Models the alias may point at: the server's list minus the aliases
     /// themselves, which /v1/models also contains.
     var baseModelOptions: [String] {
-        // Read the folder, not the status payload: a rename lands on disk at
-        // once, while the server keeps reporting the old alias until it restarts.
-        let names = profileAliases()
-        return modelOptions.filter { !names.contains($0) }.sorted { rank($0) < rank($1) }
+        // Both sources: the folder catches a rename before the server reloads,
+        // and the status payload catches profiles the folder listing missed.
+        let onDisk = profileAliases()
+        let reported = Set((status?.aliases ?? [:]).keys)
+        let excluded = onDisk.union(reported)
+        let kept = modelOptions.filter { !excluded.contains($0) }
+        NSLog("OMLXECG: models=%d disk=%@ status=%@ kept=%@",
+              modelOptions.count, onDisk.sorted().description,
+              reported.sorted().description, kept.description)
+        return kept.sorted { rank($0) < rank($1) }
     }
 
     private func profileAliases() -> Set<String> {
@@ -696,6 +702,9 @@ final class SteeringScreenVM {
         try data.write(to: target)
         // Leaving the old file behind would expose two aliases for one profile.
         try FileManager.default.removeItem(at: source)
+        NSLog("OMLXECG: renamed %@ -> %@ in %@; files=%@",
+              old, name, profilesDir.path,
+              ((try? FileManager.default.contentsOfDirectory(atPath: profilesDir.path)) ?? []).sorted().description)
         restartRequired = true
         lastError = nil
     }
