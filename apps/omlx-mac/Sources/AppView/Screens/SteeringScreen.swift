@@ -396,6 +396,7 @@ private struct SteeringECG: View {
     var load = SteeringLoad()
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.omlxTheme) private var theme
 
     var body: some View {
@@ -413,7 +414,10 @@ private struct SteeringECG: View {
     /// A ready heartbeat and a new-error flash need frames; the rest is a still
     /// trace. Reduce Motion keeps the fade but at a fraction of the rate.
     private var animates: Bool {
-        reduceMotion || phase == .ready || load.errorPulse
+        // A hidden or background window draws nothing; only a visible ready
+        // trace earns 60 fps.
+        guard scenePhase == .active else { return false }
+        return reduceMotion || phase == .ready || load.errorPulse
     }
 
     private var frameInterval: Double {
