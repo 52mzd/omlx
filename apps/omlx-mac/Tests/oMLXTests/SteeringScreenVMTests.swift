@@ -220,6 +220,24 @@ final class SteeringECGWaveformTests: XCTestCase {
         }
     }
 
+    /// The whole-curve difference above is dominated by the R spike's position,
+    /// so a beat that only slid sideways would still pass it. These are shape
+    /// measurements: they stay flat when a complex merely moves.
+    func testConsecutiveBeatsVaryInShapeNotJustPosition() {
+        let beats = (0..<6).map(beat)
+        let rHeights = beats.compactMap { $0.max() }
+        // The T wave lives around phase 0.52; this window covers it and nothing
+        // else that moves with the R spike.
+        let tWindow = 180..<260
+        let tHeights = beats.map { $0[tWindow].max() ?? 0 }
+
+        let rSpread = (rHeights.max() ?? 0) - (rHeights.min() ?? 0)
+        let tSpread = (tHeights.max() ?? 0) - (tHeights.min() ?? 0)
+
+        XCTAssertGreaterThan(rSpread, 0.03, "the R peak never changes height")
+        XCTAssertGreaterThan(tSpread, 0.02, "the T wave never changes height")
+    }
+
     func testTheComplexMovesContinuouslyBetweenBeats() {
         // Six beats in hundredths of a radian: a shape that snapped on a poll
         // would show up as a large gap here, while the real drift is a fraction

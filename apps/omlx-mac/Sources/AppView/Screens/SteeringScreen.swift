@@ -422,6 +422,43 @@ private struct SteeringWaveformSection: View {
 /// The PQRST shape as pure functions, so a test can compare one beat with the
 /// next without a view, a clock or a Canvas.
 enum SteeringECGShape {
+    /// Live intensity for one frame.
+    ///
+    /// Computed from the draw clock rather than the last poll: a value updated
+    /// every two seconds stepped the amplitude in jumps of a third of its range.
+    static func intensity(
+        target: Double,
+        from: Double,
+        changedAt: TimeInterval,
+        at time: TimeInterval,
+        lastForwardAt: TimeInterval
+    ) -> Double {
+        // A level change eases over about a second; without this the trace jumped
+        // whenever the reach level moved between polls.
+        let span: Double = 2.0
+        let dt = time - changedAt
+        // dt <= 0 means the change has not started yet; treating that as "done"
+        // snapped the first frame to the new level.
+        let k: Double = dt <= 0 ? 0 : (dt >= span ? 1 : dt / span)
+        let smoothed = from + (target - from) * (k * k * (3 - 2 * k))
+
+        // No forward yet, or the app just started: hold the smoothed target.
+        guard lastForwardAt > 0 else { return smoothed }
+        let idle = time - lastForwardAt
+        let alive = idle > 2.0 ? exp(-(idle - 2.0) / 5.0) : 1.0
+        let settled = smoothed * alive
+        // The wander scales with the level: a quiet filter should not swing as
+        // widely as a busy one, and a fixed amplitude made a low level look
+        // almost as lively as a high one.
+        let wanderAmp = 0.12 * smoothed
+        let wander = (sin(time * 0.21) * 0.58 + sin(time * 0.53 + 2.1) * 0.42)
+            * wanderAmp * alive
+        // The floor tracks the level rather than sitting at a fixed 0.18: a fixed
+        // floor held a quiet filter at 78% of its own strength after work stopped.
+        let floor = smoothed * 0.22
+        return min(1.0, max(floor, settled + wander))
+    }
+
     /// One PQRST complex on 0...1.
     ///
     /// A real trace is never twice the same: the beat drifts left and right, the
@@ -513,16 +550,6 @@ private struct SteeringECG: View {
     }
 
     /// Fine tremor while tokens stream, gone when idle.
-    /// Smoothstep between the previous intensity and the current one.
-    private func easedIntensity(at time: TimeInterval) -> Double {
-        let span: Double = 1.1
-        let dt = time - load.intensityChangedAt
-        guard dt > 0, dt < span else { return load.intensity }
-        let k = dt / span
-        let eased = k * k * (3 - 2 * k)
-        return load.intensityFrom + (load.intensity - load.intensityFrom) * eased
-    }
-
     /// How much of the error flash is left, fading over about two seconds.
     private func errorDecay(at time: TimeInterval) -> Double {
         let dt = time - load.errorAt
@@ -570,14 +597,16 @@ private struct SteeringECG: View {
     private func draw(_ context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
         drawGrid(&context, size: size)
 
-        let strength = easedIntensity(at: time)
-        // Beat-to-beat variation like a real heart: the phase of the beat is the
-        // argument, so each complex differs from its neighbours while the whole
-        // chain stays continuous.
-        let beatPhase = time / load.period * 2 * Double.pi
+        let strength = SteeringECGShape.intensity(
+            target: load.targetIntensity,
+            from: load.intensityFrom,
+            changedAt: load.intensityChangedAt,
+            at: time,
+            lastForwardAt: load.lastForwardAt
+        )
         // The baseline wanders, so the mid line is time-dependent rather than fixed.
         let midY = size.height * (0.52 + baselineDrift(at: time, strength: strength))
-        let amplitude = size.height * 0.34 * load.amplitude
+        let amplitude = size.height * 0.34 * (0.7 + 1.15 * strength + 0.15 * load.tokenLoad)
         let inset: CGFloat = 6
         let width = size.width - inset * 2
         guard width > 0 else { return }
@@ -591,6 +620,10 @@ private struct SteeringECG: View {
         var x = inset
         while x <= inset + width {
             let u = Double((x - inset) / width)
+            // Beat index, not wall time: neighbouring complexes sit at different
+            // positions, and time alone gave every one of them the same phase,
+            // so the screen drew a single complex repeated across its width.
+            let beatPhase = (time / load.period - u * beatsOnScreen) * 2 * Double.pi
             var value = SteeringECGShape.sample(
                 phase: scrollPhase(u, time: time),
                 strength: strength,
@@ -730,16 +763,16 @@ enum SteeringPhase: Equatable, Sendable {
 /// Heart rate inputs for the waveform. `period` is one beat in seconds,
 /// `amplitude` scales the PQRST complex, `errorPulse` flashes a new error.
 struct SteeringLoad: Equatable, Sendable {
-    var period: Double = 1.6
-    var amplitude: Double = 1.0
+    var period: Double = 1.2
     var errorPulse: Bool = false
     /// 0...1, how fast tokens are arriving. Widens the T wave and adds the
     /// fine tremor a busy trace has.
     var tokenLoad: Double = 0
-    /// Slight beat-to-beat irregularity, so no two complexes are identical.
-    /// 0...1, how much of the profile actually lands on this model. Zero means
-    /// the filter runs but changes nothing, and the trace stays calm.
-    var intensity: Double = 0
+    /// When a forward last ran; the trace settles after this goes stale.
+    var lastForwardAt: TimeInterval = 0
+    /// The strength this session should sit at; the live value eases and decays
+    /// from it.
+    var targetIntensity: Double = 0
     /// Where the intensity came from and when, so a change eases in over roughly
     /// a second instead of snapping between polls.
     var intensityFrom: Double = 0
@@ -906,7 +939,7 @@ final class SteeringScreenVM {
     /// Three states, not a gradient: nothing steered draws a calm line, a filter
     /// that runs but covers no layer shakes the trace, and a filter that lands on
     /// layers shakes it hard.
-    static func intensity(forwards: Int, layers: Int, perForward: Double) -> Double {
+    static func reachLevel(forwards: Int, layers: Int, perForward: Double) -> Double {
         guard forwards > 0 else { return 0 }
         guard layers > 0 else { return 0.35 }
         return min(1.0, 0.82 + 0.18 * min(1, perForward / 8))
@@ -958,38 +991,19 @@ final class SteeringScreenVM {
     /// Idle (no requests) keeps a calm 1.6 s heartbeat; a busy server (60
     /// requests per minute) beats every 0.45 s.
     var load: SteeringLoad {
-        // Heart rate follows the projection work: forwards per second.
-        let working = min(1, max(0, forwardsPerSecond / 40))
-        // Tremor follows tokens.
+        // Only the inputs travel with the view; intensity is derived per frame in
+        // `draw` from the draw clock, so it stays continuous instead of stepping
+        // once per poll.
         let streaming = min(1, max(0, tokensPerSecond / 40))
-        // Violence follows whether the filter reaches any layer: 0 means it
-        // runs but covers nothing, and the trace must not pretend otherwise.
-        // Constant: a changing period would move the whole trace sideways the
-        // moment it changed, because the position is time divided by the period.
-        let period = 1.2
-        // Work that stopped should not keep the trace at full violence: the
-        // intensity decays over a few seconds once forwards stop arriving.
-        let clock = Date().timeIntervalSinceReferenceDate
-        let idle = clock - lastForwardAt
-        // One decay factor for both parts: leaving the wander at full amplitude
-        // kept the trace lively long after the work stopped, which is the state
-        // this was meant to fix.
-        let alive = idle > 2.0 ? exp(-(idle - 2.0) / 5.0) : 1.0
-        let settled = currentIntensity * alive
-        // A slow wander keeps it alive between the two upper levels instead of
-        // pinning one number.
-        let wander = (sin(clock * 0.21) * 0.07 + sin(clock * 0.53 + 2.1) * 0.05) * alive
-        let intensity = min(1.0, max(0.18, settled + wander))
-        let amplitude = 0.7 + 1.15 * intensity + 0.15 * streaming
         var load = SteeringLoad()
-        load.period = period
-        load.amplitude = amplitude
-        load.errorPulse = errorPulse
+        load.period = 1.2
         load.tokenLoad = streaming
-        load.intensity = intensity
+        load.errorPulse = errorPulse
+        load.errorAt = errorAt
+        load.targetIntensity = currentIntensity
+        load.lastForwardAt = lastForwardAt
         load.intensityFrom = intensityFrom
         load.intensityChangedAt = intensityChangedAt
-        load.errorAt = errorAt
         return load
     }
 
@@ -1229,7 +1243,7 @@ final class SteeringScreenVM {
         // Ease the intensity: a jump between polls must not look like a glitch.
         // Eight layers reads as a full filter: a small model cannot reach 32,
         // and scaling by a large model's depth would leave every trace flat.
-        let reach = Self.intensity(
+        let reach = Self.reachLevel(
             forwards: steeredForwards,
             layers: layersProjected,
             perForward: layersPerForward
