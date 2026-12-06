@@ -538,7 +538,7 @@ private struct SteeringECG: View {
 
     /// Two complexes across the width. Three made the paper scroll at nearly
     /// two screens a second, which reads as flicker rather than a trace.
-    private var beatsOnScreen: Double { 2.0 }
+    private var beatsOnScreen: Double { 1.5 }
 
     /// A failed connection breaks the trace instead of drawing a full complex.
     private var broken: Bool {
@@ -931,7 +931,7 @@ final class SteeringScreenVM {
         // runs but covers nothing, and the trace must not pretend otherwise.
         // Constant: a changing period would move the whole trace sideways the
         // moment it changed, because the position is time divided by the period.
-        let period = 2.0
+        let period = 2.9
         let amplitude = 0.75 + 0.55 * currentIntensity + 0.15 * streaming
         var load = SteeringLoad()
         load.period = period
