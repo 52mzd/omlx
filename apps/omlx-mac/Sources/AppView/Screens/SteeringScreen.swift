@@ -437,7 +437,7 @@ enum SteeringECGShape {
     ) -> Double {
         // A level change eases over about a second; without this the trace jumped
         // whenever the reach level moved between polls.
-        let span: Double = 2.0
+        let span: Double = 2.5
         let dt = time - changedAt
         // dt <= 0 means the change has not started yet; treating that as "done"
         // snapped the first frame to the new level.
@@ -1241,7 +1241,10 @@ final class SteeringScreenVM {
             layers: layersProjected,
             perForward: layersPerForward
         )
-        if abs(reach - currentIntensity) > 0.04 {
+        // Record every change, however small: a threshold here left changedAt
+        // stale for sub-threshold steps, so the next frame eased from a start
+        // time already past the span and jumped straight to the new level.
+        if reach != currentIntensity {
             intensityFrom = currentIntensity
             intensityChangedAt = now.timeIntervalSinceReferenceDate
         }
