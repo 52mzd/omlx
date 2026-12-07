@@ -11,7 +11,6 @@
 // Polling is on-screen-only: the `.task` below is cancelled when the view goes
 // away.
 
-import Combine
 import SwiftUI
 
 struct SteeringScreen: View {
@@ -477,14 +476,12 @@ enum SteeringECGShape {
         let x = phase < 0 ? phase + 1 : phase
         let loadFactor = min(max(tokenLoad, 0), 1)
 
-        // Every beat differs a little, the way breathing shifts both the timing
-        // and the amplitude of a real trace. All of it comes from the beat's own
-        // phase, so the chain stays continuous while no two complexes match.
-        // Ratios chosen so the pattern takes about a thousand beats to repeat;
-        // with small-integer ratios it repeated every ten and the screen looped.
+        // Every beat differs, the way breathing shifts the timing and the
+        // amplitude of a real trace. All of it comes from the beat's own phase,
+        // so the chain stays continuous while no two complexes match. The ratios
+        // share no small common period: the pattern only repeats after about a
+        // thousand beats.
         let drift = sin(beatPhase * 0.618) * 0.012 * (0.4 + strength)
-        // Large enough to see: at five percent the eye reads every complex as
-        // identical and the trace looks like a loop.
         let rScale = 1.0 + sin(beatPhase * 1.414 + 0.6) * 0.18
             + sin(beatPhase * 0.318 + 0.2) * 0.10
         let widthScale = 1.0 + sin(beatPhase * 0.707 + 2.2) * 0.32
@@ -516,40 +513,16 @@ private struct SteeringECG: View {
     var clock: TimeInterval = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.omlxTheme) private var theme
-    /// Created once. A computed publisher is rebuilt on every body evaluation,
-    /// which resets the subscription and leaves onReceive never firing.
 
     var body: some View {
-        // A Timer rather than TimelineView: the timeline schedule stopped firing
-        // here once nothing else in the view changed, which froze the trace while
-        // the rest of the panel kept updating.
         Canvas { context, size in
             draw(&context, size: size, time: clock)
         }
         .frame(height: 160)
-
         .accessibilityLabel(String(localized: "steering.waveform.accessibility",
                                    defaultValue: "Model ECG: \(phase.label)",
                                    comment: "Accessibility label for the model ECG waveform; placeholder is the status"))
-    }
-
-    /// A ready heartbeat and a new-error flash need frames; the rest is a still
-    /// trace. Reduce Motion keeps the fade but at a fraction of the rate.
-    private var animates: Bool {
-        // A hidden or background window draws nothing; only a visible ready
-        // trace earns 60 fps.
-        guard scenePhase == .active else { return false }
-        return reduceMotion || phase == .ready || load.errorPulse
-    }
-
-    /// A paused timeline is not guaranteed to draw at all, which left the
-    /// section blank whenever the detector was not ready. It always runs; an
-    /// inactive trace simply redraws slowly.
-    private var frameInterval: Double {
-        if reduceMotion { return 1.0 / 12 }
-        return animates ? 1.0 / 60 : 1.0 / 6
     }
 
     // MARK: Waveform
