@@ -47,6 +47,100 @@
 >
 > *oMLX persists KV cache across a hot in-memory tier and cold SSD tier - even when context changes mid-conversation, all past context stays cached and reusable across requests, making local LLMs practical for real coding work with tools like Claude Code. That's why I built it.*
 
+---
+
+## 这个分支加了什么
+
+这是 [jundot/omlx](https://github.com/jundot/omlx) 的 fork，在原有功能之上加入了 **激活投影**（activation steering）：在推理时把「拒绝」和「含糊」方向从模型的残差流里投影掉，作用在已经加载好的同一份权重上。
+
+上游的所有功能照常可用，投影默认关闭。
+
+**不需要重新量化**
+
+一份 profile 描述每层的方向与强度，推理时按下式扣掉残差里沿该方向的分量：
+
+```
+out -= alpha * Rᵀ (R out)
+```
+
+这与离线正交化权重在数学上等价（Arditi et al., 2024），但磁盘上的权重不动，40 GB 的模型不会因此多占一份空间。
+
+**一个模型，多种行为**
+
+每个 profile 带一个别名。客户端请求别名得到投影后的行为，请求原模型名得到未改动的行为，同一份权重同时服务两者：
+
+```bash
+# 投影后
+curl localhost:9002/v1/chat/completions -d '{"model":"deepseek-unlocked", ...}'
+
+# 原样
+curl localhost:9002/v1/chat/completions -d '{"model":"DeepSeek-V4.1-Flash", ...}'
+```
+
+投影过的响应带 `x-omlx-ecg: <别名>@<sha>` 响应头，客户端可以据此判断走的是哪条路径。
+
+**作用位置**
+
+残差写入端，逐层生效：注意力、前馈、Engram，以及 MTP 尾部。目前随仓库提供的是 DeepSeek-V4.1 适配器，其他架构放在 `omlx/steering/adapters/`。
+
+**macOS 界面**
+
+菜单栏应用新增「模型 ECG」页：一条 PQRST 波形，幅度与抖动随投影实际命中量与 token 流量变化——没有请求时安静，投影生效时剧烈；另有按别名统计的请求数、投影前向、投影点、生成与提示 token，以及一个清零按钮；还可以切换基础模型、就地编辑别名，不必手改 JSON。
+
+**开启方式**
+
+默认关闭。`~/.omlx/settings.json`：
+
+```json
+{
+  "steering": {
+    "enabled": true,
+    "profiles_dir": "~/omlx-ecg-data/profiles",
+    "sweep_enabled": false,
+    "base_model": null
+  }
+}
+```
+
+profile 是 `profiles_dir` 下的一个 JSON 文件：
+
+```json
+{
+  "alias": "deepseek-unlocked",
+  "base_model": "DeepSeek-V4.1-Flash-1017",
+  "model_type": "deepseek_v41",
+  "directions": "dirs/block_mean.both.npz",
+  "layers": ["8-39"],
+  "alpha": 1.25,
+  "writers": ["attn", "ffn", "engram"],
+  "mtp": "last"
+}
+```
+
+`layers` 接受基础模型层号区间。区间没有命中任何一层时投影照跑，只是什么也不改——界面会如实显示，不会掩盖。
+
+完整参考见 [`omlx/steering/README.md`](omlx/steering/README.md)，这个 fork 的说明见 [`FORK-STEERING.md`](FORK-STEERING.md)。
+
+**HTTP 接口**
+
+| 端点 | 用途 |
+|---|---|
+| `GET /v1/omlx-ecg/status` | 各别名就绪状态、计数器、最近一次错误 |
+| `POST /v1/omlx-ecg/reset` | 清零计数器 |
+
+与其余 `/v1` 一样需要 API key。
+
+**与上游同步**
+
+`main` 跟随 `jundot/omlx`，改动在 `feature/ecg` 分支上：
+
+```bash
+git fetch origin            # origin 指向上游
+git merge origin/main       # 在 feature/ecg 上执行
+```
+
+投影钩子是新增而非改写，合并通常很干净：从 0.8.5 升到 0.8.6rc1 带来 56 个上游提交，只有一行冲突，是两个 import 落在同一行。
+
 ## Install
 
 ### macOS App
